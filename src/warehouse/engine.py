@@ -1282,3 +1282,169 @@ class RetailWarehouse:
             """,
             [tid],
         ).df()
+
+    def get_retailer_currency(self, tenant_id: str, retailer_id: str | None = None) -> str:
+        tid = self._require_tenant(tenant_id)
+        if retailer_id:
+            row = self.conn.execute(
+                "SELECT currency FROM dim_retailer WHERE tenant_id = ? AND retailer_id = ?",
+                [tid, retailer_id],
+            ).fetchone()
+        else:
+            row = self.conn.execute(
+                "SELECT currency FROM dim_retailer WHERE tenant_id = ? LIMIT 1",
+                [tid],
+            ).fetchone()
+        return str(row[0]) if row and row[0] else "INR"
+
+    def get_sales_meta(self, tenant_id: str, retailer_id: str | None = None) -> list[tuple[str, str]]:
+        tid = self._require_tenant(tenant_id)
+        params: list[Any] = [tid]
+        ret_filter = ""
+        if retailer_id:
+            ret_filter = " AND retailer_id = ?"
+            params.append(retailer_id)
+        rows = self.conn.execute(
+            f"SELECT DISTINCT tax_mode, unit_of_measure FROM fact_sales_daily WHERE tenant_id = ? {ret_filter}",
+            params,
+        ).fetchall()
+        return [(str(r[0]), str(r[1])) for r in rows]
+
+    def get_reconciliation_stats(self, tenant_id: str) -> tuple[int, int]:
+        tid = self._require_tenant(tenant_id)
+        row = self.conn.execute(
+            "SELECT COUNT(*), SUM(CASE WHEN passed THEN 0 ELSE 1 END) FROM meta_reconciliation_runs WHERE tenant_id = ?",
+            [tid],
+        ).fetchone()
+        return int(row[0] or 0), int(row[1] or 0)
+
+    def get_grain_overlap_count(self, tenant_id: str, retailer_id: str | None = None) -> int:
+        tid = self._require_tenant(tenant_id)
+        params: list[Any] = [tid]
+        ret_filter = ""
+        if retailer_id:
+            ret_filter = " AND retailer_id = ?"
+            params.append(retailer_id)
+        row = self.conn.execute(
+            f"""
+            SELECT COUNT(*) FROM (
+                SELECT retailer_id, business_date
+                FROM fact_sales_daily
+                WHERE tenant_id = ? {ret_filter}
+                GROUP BY retailer_id, business_date
+                HAVING COUNT(DISTINCT source_grain) > 1
+            )
+            """,
+            params,
+        ).fetchone()
+        return int(row[0] or 0)
+
+    def get_sales_totals(
+        self, tenant_id: str, retailer_id: str | None = None
+    ) -> tuple[float, float, float, float]:
+        tid = self._require_tenant(tenant_id)
+        params: list[Any] = [tid]
+        ret_filter = ""
+        if retailer_id:
+            ret_filter = " AND retailer_id = ?"
+            params.append(retailer_id)
+        row = self.conn.execute(
+            f"""
+            SELECT
+                COALESCE(SUM(units_sold), 0.0),
+                COALESCE(SUM(units_returned), 0.0),
+                COALESCE(SUM(units_sold - units_returned), 0.0),
+                COALESCE(SUM(net_sales_amt), 0.0)
+            FROM fact_sales_daily
+            WHERE tenant_id = ? {ret_filter}
+            """,
+            params,
+        ).fetchone()
+        return (float(row[0]), float(row[1]), float(row[2]), float(row[3]))
+
+    def get_inventory_meta(self, tenant_id: str, retailer_id: str | None = None) -> list[tuple[str, str]]:
+        tid = self._require_tenant(tenant_id)
+        params: list[Any] = [tid]
+        ret_filter = ""
+        if retailer_id:
+            ret_filter = " AND retailer_id = ?"
+            params.append(retailer_id)
+        rows = self.conn.execute(
+            f"SELECT DISTINCT snapshot_timing, location_level FROM fact_inventory_obs WHERE tenant_id = ? {ret_filter}",
+            params,
+        ).fetchall()
+        return [(str(r[0]), str(r[1])) for r in rows]
+
+    def get_inventory_stockout_stats(
+        self, tenant_id: str, retailer_id: str | None = None
+    ) -> tuple[int, int]:
+        tid = self._require_tenant(tenant_id)
+        params: list[Any] = [tid]
+        ret_filter = ""
+        if retailer_id:
+            ret_filter = " AND retailer_id = ?"
+            params.append(retailer_id)
+        row = self.conn.execute(
+            f"""
+            SELECT COUNT(*), SUM(CASE WHEN is_stockout THEN 1 ELSE 0 END)
+            FROM fact_inventory_obs
+            WHERE tenant_id = ? {ret_filter} AND is_stockout IS NOT NULL
+            """,
+            params,
+        ).fetchone()
+        return int(row[0] or 0), int(row[1] or 0)
+
+    def get_product_performance_df(
+        self, tenant_id: str, retailer_id: str | None = None, limit: int = 15
+    ) -> pd.DataFrame:
+        tid = self._require_tenant(tenant_id)
+        params: list[Any] = [tid]
+        ret_filter = ""
+        if retailer_id:
+            ret_filter = " AND f.retailer_id = ?"
+            params.append(retailer_id)
+        params.append(limit)
+        return self.conn.execute(
+            f"""
+            SELECT
+                p.canonical_sku,
+                COALESCE(MAX(p.product_name), p.canonical_sku) AS product_name,
+                COALESCE(MAX(p.category), 'Uncategorized') AS category,
+                SUM(f.units_sold) AS gross_units_sold,
+                SUM(f.units_returned) AS units_returned,
+                SUM(f.units_sold - f.units_returned) AS net_units,
+                SUM(f.net_sales_amt) AS net_sales_amt,
+                CASE WHEN SUM(f.units_sold - f.units_returned) > 0 THEN SUM(f.net_sales_amt) / SUM(f.units_sold - f.units_returned) ELSE NULL END AS asp
+            FROM fact_sales_daily f
+            JOIN dim_product p ON f.product_sk = p.product_sk AND f.tenant_id = p.tenant_id
+            WHERE f.tenant_id = ? {ret_filter}
+            GROUP BY p.canonical_sku
+            ORDER BY net_sales_amt DESC
+            LIMIT ?
+            """,
+            params,
+        ).df()
+
+    def get_daily_sales_trend_df(
+        self, tenant_id: str, retailer_id: str | None = None
+    ) -> pd.DataFrame:
+        tid = self._require_tenant(tenant_id)
+        params: list[Any] = [tid]
+        ret_filter = ""
+        if retailer_id:
+            ret_filter = " AND retailer_id = ?"
+            params.append(retailer_id)
+        return self.conn.execute(
+            f"""
+            SELECT
+                business_date,
+                SUM(units_sold) AS gross_units_sold,
+                SUM(units_returned) AS units_returned,
+                SUM(net_sales_amt) AS net_sales_amt
+            FROM fact_sales_daily
+            WHERE tenant_id = ? {ret_filter}
+            GROUP BY business_date
+            ORDER BY business_date
+            """,
+            params,
+        ).df()

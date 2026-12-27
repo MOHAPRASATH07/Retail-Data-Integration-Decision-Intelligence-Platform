@@ -1,4 +1,4 @@
-"""Signed HMAC-SHA256 bearer token auth with expiry, key rotation, and token revocation."""
+"""Signed HMAC-SHA256 bearer token auth with expiry, key rotation, and pluggable revocation."""
 
 from __future__ import annotations
 
@@ -7,30 +7,46 @@ import hashlib
 import hmac
 import json
 import os
+import secrets
 import time
 import uuid
+from collections.abc import Callable
 from dataclasses import dataclass
 
-_DEFAULT_DEV_SECRET = "retail-platform-dev-secret-change-in-prod"
+_EPHEMERAL_DEV_SECRET = secrets.token_urlsafe(32)
 _REVOKED_JTIS: set[str] = set()
+_REVOKE_STORE: Callable[[str, str | None, int], None] | None = None
+_REVOKE_CHECK: Callable[[str], bool] | None = None
+
+
+def set_revocation_backend(
+    store_fn: Callable[[str, str | None, int], None] | None,
+    check_fn: Callable[[str], bool] | None,
+) -> None:
+    """Attach persistent token revocation callbacks (e.g., PostgreSQL meta_revoked_tokens)."""
+    global _REVOKE_STORE, _REVOKE_CHECK
+    _REVOKE_STORE = store_fn
+    _REVOKE_CHECK = check_fn
 
 
 def _get_signing_secret() -> bytes:
-    val = os.getenv("RETAIL_AUTH_SECRET", _DEFAULT_DEV_SECRET).strip()
-    if not val:
-        raise ValueError("RETAIL_AUTH_SECRET cannot be empty.")
-    return val.encode("utf-8")
+    env_val = os.getenv("RETAIL_AUTH_SECRET", "").strip()
+    if env_val:
+        return env_val.encode("utf-8")
+    if os.getenv("RETAIL_ENV", "development").lower() == "production":
+        raise ValueError("RETAIL_AUTH_SECRET must be set when RETAIL_ENV=production.")
+    return _EPHEMERAL_DEV_SECRET.encode("utf-8")
 
 
 def _get_verification_secrets() -> list[bytes]:
-    secrets = [_get_signing_secret()]
+    all_secrets = [_get_signing_secret()]
     prev_raw = os.getenv("RETAIL_AUTH_PREVIOUS_SECRETS", "").strip()
     if prev_raw:
         for item in prev_raw.split(","):
             cleaned = item.strip()
             if cleaned:
-                secrets.append(cleaned.encode("utf-8"))
-    return secrets
+                all_secrets.append(cleaned.encode("utf-8"))
+    return all_secrets
 
 
 @dataclass(frozen=True)
@@ -50,10 +66,14 @@ def _b64url_decode(s: str) -> bytes:
     return base64.urlsafe_b64decode((s + pad).encode("ascii"))
 
 
-def revoke_token_jti(jti: str) -> None:
-    """Revoke a token ID against replay/reuse."""
-    if jti:
-        _REVOKED_JTIS.add(jti)
+def revoke_token_jti(jti: str, tenant_id: str | None = None, expires_at: int | None = None) -> None:
+    """Revoke a token ID against replay/reuse (persisted when backend is configured)."""
+    if not jti:
+        return
+    _REVOKED_JTIS.add(jti)
+    if _REVOKE_STORE is not None:
+        exp = expires_at if expires_at is not None else int(time.time()) + 3600
+        _REVOKE_STORE(jti, tenant_id, exp)
 
 
 def clear_revoked_tokens() -> None:
@@ -107,7 +127,8 @@ def verify_token(token: str) -> AuthContext:
         raise ValueError("Token expired")
 
     jti = str(payload.get("jti", "")).strip()
-    if not jti or jti in _REVOKED_JTIS:
+    is_revoked = (not jti) or (jti in _REVOKED_JTIS) or (_REVOKE_CHECK is not None and _REVOKE_CHECK(jti))
+    if is_revoked:
         raise ValueError("Token revoked or missing jti")
 
     tenant_id = str(payload.get("tenant_id", "")).strip()

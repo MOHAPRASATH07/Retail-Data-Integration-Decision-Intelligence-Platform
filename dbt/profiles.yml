@@ -5,7 +5,7 @@ retail_data_platform:
       type: postgres
       host: "{{ env_var('PGHOST', '127.0.0.1') }}"
       user: "{{ env_var('PGUSER', 'postgres') }}"
-      password: "{{ env_var('PGPASSWORD', 'postgres') }}"
+      password: "{{ env_var('PGPASSWORD', '') }}"
       port: "{{ env_var('PGPORT', '5433') | int }}"
       dbname: "{{ env_var('PGDATABASE', 'retail_dw') }}"
       schema: retail_gold

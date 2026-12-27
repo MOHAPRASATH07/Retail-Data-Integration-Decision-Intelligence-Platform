@@ -5,7 +5,7 @@ services:
     environment:
       POSTGRES_DB: retail_dw
       POSTGRES_USER: postgres
-      POSTGRES_PASSWORD: ${PGPASSWORD:-postgres}
+      POSTGRES_PASSWORD: ${PGPASSWORD:?Set PGPASSWORD in .env}
     ports:
       - "5433:5432"
     volumes:

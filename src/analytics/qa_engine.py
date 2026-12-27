@@ -19,10 +19,15 @@ class QAResponse:
     table_records: list[dict[str, Any]] = field(default_factory=list)
 
 
+def _currency_symbol(code: str) -> str:
+    return {"INR": "₹", "USD": "$", "EUR": "€", "GBP": "£"}.get(code.upper(), f"{code.upper()} ")
+
+
 def answer_business_question(wh: RetailWarehouse, tenant_id: str, question: str) -> QAResponse:
     """Route natural-language questions strictly to governed metric templates or refuse cleanly."""
     q = question.strip().lower()
     summary = compute_kpi_summary(wh, tenant_id)
+    sym = _currency_symbol(wh.get_retailer_currency(tenant_id))
 
     if any(k in q for k in ("margin", "profit", "cogs", "cost of goods")):
         return QAResponse(
@@ -77,11 +82,11 @@ def answer_business_question(wh: RetailWarehouse, tenant_id: str, question: str)
         if top_rev["canonical_sku"] == top_units["canonical_sku"]:
             answer = (
                 f"Top product by both revenue and units sold is {top_rev['product_name']} ({top_rev['canonical_sku']}): "
-                f"₹{top_rev['net_sales_amt']:,.2f} across {top_rev['net_units']:,.1f} net units {meta_ctx}."
+                f"{sym}{top_rev['net_sales_amt']:,.2f} across {top_rev['net_units']:,.1f} net units {meta_ctx}."
             )
         else:
             answer = (
-                f"By revenue: {top_rev['product_name']} ({top_rev['canonical_sku']}) — ₹{top_rev['net_sales_amt']:,.2f}. "
+                f"By revenue: {top_rev['product_name']} ({top_rev['canonical_sku']}) — {sym}{top_rev['net_sales_amt']:,.2f}. "
                 f"By units sold: {top_units['product_name']} ({top_units['canonical_sku']}) — {top_units['net_units']:,.1f} net units. "
                 f"Approved sales definitions {meta_ctx}."
             )

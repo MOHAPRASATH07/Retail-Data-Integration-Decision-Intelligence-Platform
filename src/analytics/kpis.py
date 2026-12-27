@@ -1,4 +1,4 @@
-"""Governed Semantic KPI queries & guardrails backed by RetailWarehouse Gold tables."""
+"""Governed Semantic KPI queries & guardrails backed by WarehouseRepository."""
 
 from __future__ import annotations
 
@@ -7,7 +7,7 @@ from typing import Any
 
 import pandas as pd
 
-from src.warehouse.engine import RetailWarehouse
+from src.warehouse.repository import WarehouseRepository
 
 
 @dataclass
@@ -32,26 +32,13 @@ class KPISummary:
 
 
 def compute_kpi_summary(
-    wh: RetailWarehouse,
+    wh: WarehouseRepository,
     tenant_id: str,
     retailer_id: str | None = None,
 ) -> KPISummary:
     """Compute governed KPIs strictly scoped to tenant_id with unit, tax & inventory guards."""
     tid = wh._require_tenant(tenant_id)
-    params: list[Any] = [tid]
-    ret_filter = ""
-    if retailer_id:
-        ret_filter = " AND retailer_id = ?"
-        params.append(retailer_id)
-
-    sales_meta = wh.conn.execute(
-        f"""
-        SELECT DISTINCT tax_mode, unit_of_measure
-        FROM fact_sales_daily
-        WHERE tenant_id = ? {ret_filter}
-        """,
-        params,
-    ).fetchall()
+    sales_meta = wh.get_sales_meta(tid, retailer_id=retailer_id)
 
     if not sales_meta:
         return KPISummary(
@@ -75,29 +62,13 @@ def compute_kpi_summary(
     uoms = sorted({r[1] for r in sales_meta})
     warnings: list[str] = []
 
-    # Check reconciliation status
-    rec_rows = wh.conn.execute(
-        "SELECT COUNT(*), SUM(CASE WHEN passed THEN 0 ELSE 1 END) FROM meta_reconciliation_runs WHERE tenant_id = ?",
-        [tid],
-    ).fetchone()
-    rec_passed = bool(rec_rows and rec_rows[0] > 0 and (rec_rows[1] or 0) == 0)
+    rec_total, rec_failed = wh.get_reconciliation_stats(tid)
+    rec_passed = rec_total > 0 and rec_failed == 0
     if not rec_passed:
         warnings.append("Reconciliation failed or missing — report marked UNRELIABLE.")
 
-    # Guard: prevent silent double-counting when both transaction-derived and daily-summary feeds cover the same retailer+date
-    grain_overlap = wh.conn.execute(
-        f"""
-        SELECT COUNT(*) FROM (
-            SELECT retailer_id, business_date
-            FROM fact_sales_daily
-            WHERE tenant_id = ? {ret_filter}
-            GROUP BY retailer_id, business_date
-            HAVING COUNT(DISTINCT source_grain) > 1
-        )
-        """,
-        params,
-    ).fetchone()
-    if grain_overlap and int(grain_overlap[0]) > 0:
+    # Guard: prevent silent double-counting across transaction-derived and daily-summary feeds
+    if wh.get_grain_overlap_count(tid, retailer_id=retailer_id) > 0:
         warnings.append(
             "Blocked KPI aggregation: overlapping 'aggregated_from_txn' and 'daily_summary' rows exist for the same retailer and date."
         )
@@ -158,33 +129,11 @@ def compute_kpi_summary(
             warnings=warnings,
         )
 
-    agg = wh.conn.execute(
-        f"""
-        SELECT
-            COALESCE(SUM(units_sold), 0.0) AS gross_units,
-            COALESCE(SUM(units_returned), 0.0) AS returned_units,
-            COALESCE(SUM(units_sold - units_returned), 0.0) AS net_units,
-            COALESCE(SUM(net_sales_amt), 0.0) AS net_sales
-        FROM fact_sales_daily
-        WHERE tenant_id = ? {ret_filter}
-        """,
-        params,
-    ).fetchone()
-
-    gross_u, ret_u, net_u, net_sales = [float(x) for x in agg]
+    gross_u, ret_u, net_u, net_sales = wh.get_sales_totals(tid, retailer_id=retailer_id)
     # Ratio of sums ONLY under deduct_returns policy: Net Sales / Net Eligible Units
     asp = round(net_sales / net_u, 4) if net_u > 0 else None
 
-    # Inventory availability guard
-    inv_meta = wh.conn.execute(
-        f"""
-        SELECT DISTINCT snapshot_timing, location_level
-        FROM fact_inventory_obs
-        WHERE tenant_id = ? {ret_filter}
-        """,
-        params,
-    ).fetchall()
-
+    inv_meta = wh.get_inventory_meta(tid, retailer_id=retailer_id)
     stock_avail_pct: float | None = None
     stockout_rate_pct: float | None = None
     if not inv_meta:
@@ -193,16 +142,7 @@ def compute_kpi_summary(
         inv_note = f"N/A — Incompatible inventory observation types present: {inv_meta}"
         warnings.append(inv_note)
     else:
-        inv_agg = wh.conn.execute(
-            f"""
-            SELECT COUNT(*), SUM(CASE WHEN is_stockout THEN 1 ELSE 0 END)
-            FROM fact_inventory_obs
-            WHERE tenant_id = ? {ret_filter} AND is_stockout IS NOT NULL
-            """,
-            params,
-        ).fetchone()
-        total_obs = int(inv_agg[0] or 0)
-        oos_obs = int(inv_agg[1] or 0)
+        total_obs, oos_obs = wh.get_inventory_stockout_stats(tid, retailer_id=retailer_id)
         if total_obs > 0:
             stockout_rate_pct = round(100.0 * oos_obs / total_obs, 2)
             stock_avail_pct = round(100.0 - stockout_rate_pct, 2)
@@ -230,64 +170,19 @@ def compute_kpi_summary(
 
 
 def get_product_performance(
-    wh: RetailWarehouse,
+    wh: WarehouseRepository,
     tenant_id: str,
     retailer_id: str | None = None,
     limit: int = 15,
 ) -> pd.DataFrame:
     """Top products by net sales using governed ratio-of-sums ASP."""
-    tid = wh._require_tenant(tenant_id)
-    params: list[Any] = [tid]
-    ret_filter = ""
-    if retailer_id:
-        ret_filter = " AND f.retailer_id = ?"
-        params.append(retailer_id)
-    params.append(limit)
-    return wh.conn.execute(
-        f"""
-        SELECT
-            p.canonical_sku,
-            COALESCE(MAX(p.product_name), p.canonical_sku) AS product_name,
-            COALESCE(MAX(p.category), 'Uncategorized') AS category,
-            SUM(f.units_sold) AS gross_units_sold,
-            SUM(f.units_returned) AS units_returned,
-            SUM(f.units_sold - f.units_returned) AS net_units,
-            SUM(f.net_sales_amt) AS net_sales_amt,
-            CASE WHEN SUM(f.units_sold - f.units_returned) > 0 THEN SUM(f.net_sales_amt) / SUM(f.units_sold - f.units_returned) ELSE NULL END AS asp
-        FROM fact_sales_daily f
-        JOIN dim_product p ON f.product_sk = p.product_sk AND f.tenant_id = p.tenant_id
-        WHERE f.tenant_id = ? {ret_filter}
-        GROUP BY p.canonical_sku
-        ORDER BY net_sales_amt DESC
-        LIMIT ?
-        """,
-        params,
-    ).df()
+    return wh.get_product_performance_df(tenant_id, retailer_id=retailer_id, limit=limit)
 
 
 def get_daily_sales_trend(
-    wh: RetailWarehouse,
+    wh: WarehouseRepository,
     tenant_id: str,
     retailer_id: str | None = None,
 ) -> pd.DataFrame:
     """Daily revenue and unit trend strictly from Gold fact_sales_daily."""
-    tid = wh._require_tenant(tenant_id)
-    params: list[Any] = [tid]
-    ret_filter = ""
-    if retailer_id:
-        ret_filter = " AND retailer_id = ?"
-        params.append(retailer_id)
-    return wh.conn.execute(
-        f"""
-        SELECT
-            business_date,
-            SUM(units_sold) AS gross_units_sold,
-            SUM(units_returned) AS units_returned,
-            SUM(net_sales_amt) AS net_sales_amt
-        FROM fact_sales_daily
-        WHERE tenant_id = ? {ret_filter}
-        GROUP BY business_date
-        ORDER BY business_date
-        """,
-        params,
-    ).df()
+    return wh.get_daily_sales_trend_df(tenant_id, retailer_id=retailer_id)

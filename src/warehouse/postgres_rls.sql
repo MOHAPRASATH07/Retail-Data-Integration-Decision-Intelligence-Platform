@@ -1,28 +1,31 @@
 -- PostgreSQL Canonical Retail Warehouse DDL with Row-Level Security (RLS)
--- Implements PRD v2: separated retailer/source entities, separated sales fact grains,
--- operational inventory metadata, two-level idempotency, quarantine, and lineage.
+-- V2 Authoritative Schema: composite tenant-scoped PKs/FKs, separated sales fact grains,
+-- operational inventory metadata, append-only audit log, persistent staging & token revocation.
 
 CREATE SCHEMA IF NOT EXISTS retail_gold;
 
--- 1. Conformed Dimensions
+-- 1. Conformed Dimensions (Composite tenant-scoped keys: zero cross-tenant collisions)
 CREATE TABLE IF NOT EXISTS retail_gold.dim_retailer (
-    retailer_id           TEXT PRIMARY KEY,
     tenant_id             TEXT NOT NULL,
+    retailer_id           TEXT NOT NULL,
     retailer_name         TEXT NOT NULL,
     currency              TEXT NOT NULL DEFAULT 'INR',
     default_return_policy TEXT NOT NULL DEFAULT 'deduct_returns',
-    created_at            TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    created_at            TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    PRIMARY KEY (tenant_id, retailer_id)
 );
 
 CREATE TABLE IF NOT EXISTS retail_gold.dim_source_system (
-    source_id                TEXT PRIMARY KEY,
     tenant_id                TEXT NOT NULL,
-    retailer_id              TEXT NOT NULL REFERENCES retail_gold.dim_retailer(retailer_id),
+    source_id                TEXT NOT NULL,
+    retailer_id              TEXT NOT NULL,
     source_name              TEXT NOT NULL,
     feed_type                TEXT NOT NULL CHECK (feed_type IN ('sales', 'inventory', 'product_master')),
     grain_type               TEXT NOT NULL CHECK (grain_type IN ('transaction', 'daily', 'snapshot', 'inventory')),
     default_tax_mode         TEXT NOT NULL CHECK (default_tax_mode IN ('inclusive', 'exclusive', 'unknown', 'not_applicable')),
-    active_schema_version_id TEXT
+    active_schema_version_id TEXT,
+    PRIMARY KEY (tenant_id, source_id),
+    FOREIGN KEY (tenant_id, retailer_id) REFERENCES retail_gold.dim_retailer(tenant_id, retailer_id)
 );
 
 CREATE TABLE IF NOT EXISTS retail_gold.dim_product (
@@ -41,37 +44,39 @@ CREATE TABLE IF NOT EXISTS retail_gold.dim_product (
 CREATE TABLE IF NOT EXISTS retail_gold.dim_store (
     store_sk    TEXT PRIMARY KEY,
     tenant_id   TEXT NOT NULL,
-    retailer_id TEXT NOT NULL REFERENCES retail_gold.dim_retailer(retailer_id),
+    retailer_id TEXT NOT NULL,
     store_code  TEXT NOT NULL,
     store_name  TEXT,
     city        TEXT,
     region      TEXT,
     channel     TEXT,
-    UNIQUE (tenant_id, retailer_id, store_code)
+    UNIQUE (tenant_id, retailer_id, store_code),
+    FOREIGN KEY (tenant_id, retailer_id) REFERENCES retail_gold.dim_retailer(tenant_id, retailer_id)
 );
 
 CREATE TABLE IF NOT EXISTS retail_gold.dim_date (
-    date_sk      INTEGER PRIMARY KEY, -- YYYYMMDD
-    full_date    DATE NOT NULL UNIQUE,
-    iso_week     INTEGER NOT NULL,
-    month_num    INTEGER NOT NULL,
-    quarter_num  INTEGER NOT NULL,
-    year_num     INTEGER NOT NULL,
-    is_weekend   BOOLEAN NOT NULL
+    date_sk     INTEGER PRIMARY KEY, -- YYYYMMDD
+    full_date   DATE NOT NULL UNIQUE,
+    iso_week    INTEGER NOT NULL,
+    month_num   INTEGER NOT NULL,
+    quarter_num INTEGER NOT NULL,
+    year_num    INTEGER NOT NULL,
+    is_weekend  BOOLEAN NOT NULL
 );
 
--- 2. Metadata, Bronze, Drift, Quarantine & Lineage
+-- 2. Metadata, Bronze, Drift, Quarantine (Append-Only Audit), Staging & Revocation
 CREATE TABLE IF NOT EXISTS retail_gold.meta_uploads (
     upload_id         TEXT PRIMARY KEY,
     tenant_id         TEXT NOT NULL,
-    source_id         TEXT NOT NULL REFERENCES retail_gold.dim_source_system(source_id),
+    source_id         TEXT NOT NULL,
     file_name         TEXT NOT NULL,
     file_sha256       TEXT NOT NULL,
     schema_version_id TEXT NOT NULL,
     raw_row_count     INTEGER NOT NULL,
     status            TEXT NOT NULL,
     uploaded_at       TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-    UNIQUE (tenant_id, source_id, file_sha256)
+    UNIQUE (tenant_id, source_id, file_sha256),
+    FOREIGN KEY (tenant_id, source_id) REFERENCES retail_gold.dim_source_system(tenant_id, source_id)
 );
 
 CREATE TABLE IF NOT EXISTS retail_gold.meta_schema_versions (
@@ -111,6 +116,7 @@ CREATE TABLE IF NOT EXISTS retail_gold.silver_quarantine (
     row_number     INTEGER NOT NULL,
     rule_id        TEXT NOT NULL,
     reason         TEXT NOT NULL,
+    net_amt_raw    NUMERIC(18, 4) NOT NULL DEFAULT 0,
     raw_payload    JSONB NOT NULL,
     quarantined_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     review_status  TEXT NOT NULL DEFAULT 'quarantined'
@@ -156,6 +162,25 @@ CREATE TABLE IF NOT EXISTS retail_gold.meta_transformation_lineage (
     metric_name        TEXT,
     transformation_sql TEXT NOT NULL,
     recorded_at        TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS retail_gold.meta_staged_uploads (
+    staging_id        TEXT PRIMARY KEY,
+    tenant_id         TEXT NOT NULL,
+    source_id         TEXT NOT NULL,
+    file_name         TEXT NOT NULL,
+    file_sha256       TEXT NOT NULL,
+    schema_version_id TEXT NOT NULL,
+    storage_uri       TEXT NOT NULL,
+    expires_at        TIMESTAMPTZ NOT NULL,
+    created_at        TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS retail_gold.meta_revoked_tokens (
+    jti        TEXT PRIMARY KEY,
+    tenant_id  TEXT,
+    expires_at TIMESTAMPTZ NOT NULL,
+    revoked_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
 -- 3. Separated Sales Fact Grains (Never Mix Silently)
@@ -231,6 +256,7 @@ BEGIN
         'meta_uploads', 'meta_schema_versions', 'meta_mapping_decisions',
         'bronze_raw_files', 'silver_quarantine', 'meta_quarantine_actions',
         'meta_reconciliation_runs', 'meta_transformation_lineage',
+        'meta_staged_uploads',
         'fact_sales_txn', 'fact_sales_daily', 'fact_inventory_obs'
     ]
     LOOP
@@ -242,4 +268,12 @@ BEGIN
             tbl
         );
     END LOOP;
+END $$;
+
+-- 6. Append-only protection on audit history when retail_app exists
+DO $$
+BEGIN
+    IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'retail_app') THEN
+        REVOKE UPDATE, DELETE ON retail_gold.meta_quarantine_actions FROM retail_app;
+    END IF;
 END $$;

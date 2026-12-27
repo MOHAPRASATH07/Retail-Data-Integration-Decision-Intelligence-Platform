@@ -19,12 +19,13 @@ from pydantic import BaseModel
 
 from src.analytics.kpis import compute_kpi_summary, get_daily_sales_trend, get_product_performance
 from src.analytics.qa_engine import answer_business_question
-from src.api.auth import AuthContext, issue_token, verify_token
+from src.api.auth import AuthContext, issue_token, set_revocation_backend, verify_token
 from src.forecasting.replenishment import compute_replenishment
 from src.matching.canonical import CANONICAL_FIELDS
 from src.matching.matchers import HybridMatcher
 from src.profiler.profile import profile_dataframe
 from src.warehouse.engine import RetailWarehouse
+from src.warehouse.factory import create_warehouse_from_env
 
 
 class RegisterSourceRequest(BaseModel):
@@ -113,7 +114,7 @@ def _require_writer(auth: AuthContext = Depends(_require_auth)) -> AuthContext:
     return auth
 
 
-def create_app(db_path: str | Path = "data/warehouse.duckdb") -> FastAPI:
+def create_app(db_path: str | Path | None = None) -> FastAPI:
     app = FastAPI(title="Retail Data Integration & Decision Intelligence API", version="0.3.0")
     cors_origins_raw = os.getenv("RETAIL_CORS_ORIGINS", "http://127.0.0.1:8000,http://localhost:8000")
     cors_origins = [origin.strip() for origin in cors_origins_raw.split(",") if origin.strip()]
@@ -126,9 +127,18 @@ def create_app(db_path: str | Path = "data/warehouse.duckdb") -> FastAPI:
         allow_methods=["*"],
         allow_headers=["*"],
     )
-    wh = RetailWarehouse(db_path=db_path)
+    wh = RetailWarehouse(db_path=db_path) if db_path is not None else create_warehouse_from_env()
+    if hasattr(wh, "revoke_token") and hasattr(wh, "is_token_revoked"):
+        set_revocation_backend(wh.revoke_token, wh.is_token_revoked)
     matcher = HybridMatcher(allow_auto_approve=False)  # 100% human approval initially per PRD v2
     staged_files: dict[str, dict[str, Any]] = {}
+
+    @app.get("/favicon.ico", include_in_schema=False)
+    def favicon() -> Any:
+        from fastapi.responses import Response
+
+        svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="6" fill="#1d4ed8"/><text x="16" y="22" text-anchor="middle" fill="#fff" font-size="18" font-family="sans-serif" font-weight="bold">M</text></svg>'
+        return Response(content=svg, media_type="image/svg+xml")
 
     @app.get("/health")
     def health() -> dict[str, str]:
