@@ -35,6 +35,7 @@ build/
 dbt/target/
 dbt/dbt_packages/
 dbt/logs/
+dbt/.user.yml
 
 # Notebooks & OS
 .ipynb_checkpoints/
