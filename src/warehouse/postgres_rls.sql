@@ -20,8 +20,8 @@ CREATE TABLE IF NOT EXISTS retail_gold.dim_source_system (
     retailer_id              TEXT NOT NULL REFERENCES retail_gold.dim_retailer(retailer_id),
     source_name              TEXT NOT NULL,
     feed_type                TEXT NOT NULL CHECK (feed_type IN ('sales', 'inventory', 'product_master')),
-    grain_type               TEXT NOT NULL CHECK (grain_type IN ('transaction', 'daily', 'snapshot')),
-    default_tax_mode         TEXT NOT NULL CHECK (default_tax_mode IN ('inclusive', 'exclusive', 'unknown')),
+    grain_type               TEXT NOT NULL CHECK (grain_type IN ('transaction', 'daily', 'snapshot', 'inventory')),
+    default_tax_mode         TEXT NOT NULL CHECK (default_tax_mode IN ('inclusive', 'exclusive', 'unknown', 'not_applicable')),
     active_schema_version_id TEXT
 );
 
@@ -95,15 +95,40 @@ CREATE TABLE IF NOT EXISTS retail_gold.meta_mapping_decisions (
     approved_at        TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
+CREATE TABLE IF NOT EXISTS retail_gold.bronze_raw_files (
+    upload_id    TEXT PRIMARY KEY,
+    tenant_id    TEXT NOT NULL,
+    source_id    TEXT NOT NULL,
+    file_name    TEXT NOT NULL,
+    payload_json JSONB NOT NULL,
+    ingested_at  TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
 CREATE TABLE IF NOT EXISTS retail_gold.silver_quarantine (
-    quarantine_id TEXT PRIMARY KEY,
-    tenant_id     TEXT NOT NULL,
-    upload_id     TEXT NOT NULL,
-    row_number    INTEGER NOT NULL,
-    rule_id       TEXT NOT NULL,
-    reason        TEXT NOT NULL,
-    raw_payload   JSONB NOT NULL,
-    quarantined_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    quarantine_id  TEXT PRIMARY KEY,
+    tenant_id      TEXT NOT NULL,
+    upload_id      TEXT NOT NULL,
+    row_number     INTEGER NOT NULL,
+    rule_id        TEXT NOT NULL,
+    reason         TEXT NOT NULL,
+    raw_payload    JSONB NOT NULL,
+    quarantined_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    review_status  TEXT NOT NULL DEFAULT 'quarantined'
+);
+
+CREATE TABLE IF NOT EXISTS retail_gold.meta_quarantine_actions (
+    action_id        TEXT PRIMARY KEY,
+    tenant_id        TEXT NOT NULL,
+    quarantine_id    TEXT NOT NULL REFERENCES retail_gold.silver_quarantine(quarantine_id),
+    upload_id        TEXT NOT NULL,
+    original_rule_id TEXT NOT NULL,
+    original_reason  TEXT NOT NULL,
+    decision         TEXT NOT NULL,
+    reason           TEXT NOT NULL,
+    decided_by       TEXT NOT NULL,
+    previous_status  TEXT NOT NULL,
+    resulting_status TEXT NOT NULL,
+    decided_at       TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
 CREATE TABLE IF NOT EXISTS retail_gold.meta_reconciliation_runs (
@@ -204,7 +229,8 @@ BEGIN
     FOREACH tbl IN ARRAY ARRAY[
         'dim_retailer', 'dim_source_system', 'dim_product', 'dim_store',
         'meta_uploads', 'meta_schema_versions', 'meta_mapping_decisions',
-        'silver_quarantine', 'meta_reconciliation_runs', 'meta_transformation_lineage',
+        'bronze_raw_files', 'silver_quarantine', 'meta_quarantine_actions',
+        'meta_reconciliation_runs', 'meta_transformation_lineage',
         'fact_sales_txn', 'fact_sales_daily', 'fact_inventory_obs'
     ]
     LOOP

@@ -1,7 +1,9 @@
 """Real FreshRetailNet-50K fixed-origin forecasting integration check (runs when parquet exists)."""
 
 from pathlib import Path
+
 import duckdb
+import pytest
 
 from src.forecasting.demand_model import evaluate_forecasting_models
 
@@ -10,7 +12,7 @@ def test_freshretailnet_real_fixed_origin_eval() -> None:
     train_pq = Path("data/raw/freshretailnet/data/train.parquet")
     eval_pq = Path("data/raw/freshretailnet/data/eval.parquet")
     if not train_pq.exists() or not eval_pq.exists():
-        return
+        pytest.skip("FreshRetailNet-50K parquet files not present in data/raw/freshretailnet/data/")
 
     con = duckdb.connect()
     pairs = con.execute(

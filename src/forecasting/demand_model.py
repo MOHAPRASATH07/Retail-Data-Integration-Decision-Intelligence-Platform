@@ -334,7 +334,7 @@ def evaluate_forecasting_models(
         "evaluation_protocol": "fixed_origin_multi_step_no_test_lag_leakage",
         "cutoff_date": str(cutoff_date),
         "horizon_days": test_days,
-        "test_rows": int(len(test_raw)),
+        "test_rows": len(test_raw),
         "evaluation_target": actual_eval_col,
         "best_model_by_mae": best_by_mae,
         "best_model_by_decision_cost": best_by_cost,
@@ -356,8 +356,6 @@ def evaluate_cost_sensitivity(panel_df: pd.DataFrame, test_days: int = 14) -> li
             train_raw[c] = 0
             test_raw[c] = 0
 
-    test_dates_sorted = sorted(test_raw["business_date"].unique())
-    date_to_h = {d: i for i, d in enumerate(test_dates_sorted)}
     p_naive = np.zeros(len(test_raw), dtype=float)
     for (store_id, product_id), grp in test_raw.groupby(["store_id", "product_id"]):
         last_val = float(

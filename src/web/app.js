@@ -163,6 +163,23 @@ function toast(msg, kind = "ok") {
   setTimeout(() => el.remove(), 3500);
 }
 
+function applyRolePermissions() {
+  const isViewer = state.role === "viewer";
+  const tip = isViewer ? "Viewer role is read-only" : "";
+  ["#btn-quick-upload", "#btn-load-demo-csv", "#btn-approve-load"].forEach((sel) => {
+    const el = $(sel);
+    if (!el) return;
+    el.disabled = isViewer;
+    if (tip) el.title = tip;
+    else el.removeAttribute("title");
+  });
+  $$(".q-act").forEach((btn) => {
+    btn.disabled = isViewer;
+    if (tip) btn.title = tip;
+    else btn.removeAttribute("title");
+  });
+}
+
 async function ensureToken() {
   const resp = await fetch("/auth/token", {
     method: "POST",
@@ -173,7 +190,8 @@ async function ensureToken() {
   const data = await resp.json();
   state.token = data.access_token;
   $("#ws-tenant").textContent = state.tenant;
-  $("#ws-role").textContent = ROLE_LABELS[state.role] || state.role;
+  $("#ws-role").textContent = `${ROLE_LABELS[state.role] || state.role} · ${state.user}`;
+  applyRolePermissions();
 }
 
 async function apiFetch(path, opts = {}) {
@@ -195,13 +213,20 @@ async function apiFetch(path, opts = {}) {
 }
 
 function switchView(viewId) {
-  $$(".nav-item").forEach((b) => b.classList.toggle("active", b.dataset.view === viewId));
+  $$(".nav-item").forEach((b) => {
+    const isActive = b.dataset.view === viewId;
+    b.classList.toggle("active", isActive);
+    if (isActive) b.setAttribute("aria-current", "page");
+    else b.removeAttribute("aria-current");
+  });
   $$(".view").forEach((v) => v.classList.toggle("active", v.id === `view-${viewId}`));
   $("#topbar-title").textContent = TITLES[viewId] || "Overview";
   const sub = $("#topbar-subtitle");
   if (sub) sub.textContent = VIEW_SUBTITLES[viewId] || "";
   $("#sidebar").classList.remove("open");
   $("#sidebar-backdrop").hidden = true;
+  const menuBtn = $("#btn-menu");
+  if (menuBtn) menuBtn.setAttribute("aria-expanded", "false");
   if (viewId === "overview" || viewId === "sales") loadKPIs();
   if (viewId === "health") loadQuarantine();
   if (viewId === "history") { loadLineage(); loadBenchmarks(); }
@@ -381,6 +406,10 @@ function renderMappingsWorkbench() {
   if ($("#wrap-inv-timing")) $("#wrap-inv-timing").hidden = !isInv;
   if ($("#wrap-inv-location")) $("#wrap-inv-location").hidden = !isInv;
   if ($("#wrap-inv-granularity")) $("#wrap-inv-granularity").hidden = !isInv;
+  const hasDrift = Boolean(up.drift && up.drift.has_drift);
+  if ($("#wrap-drift-override")) $("#wrap-drift-override").hidden = !hasDrift;
+  if ($("#chk-drift-override")) $("#chk-drift-override").checked = false;
+  applyRolePermissions();
 
   const sampleByCol = {};
   (up.profile.columns || []).forEach((c) => {
@@ -424,6 +453,9 @@ async function approveAndLoad() {
   $$(".map-select").forEach((sel) => { mappings[sel.dataset.col] = sel.value; });
   const taxMode = $("#sel-tax-mode").value;
   const uom = $("#sel-uom").value;
+  const hasDrift = Boolean(up.drift && up.drift.has_drift);
+  const driftChk = $("#chk-drift-override");
+  const allowDriftOverride = hasDrift && Boolean(driftChk && driftChk.checked);
   const banner = $("#reconciliation-banner");
   banner.hidden = false;
   try {
@@ -438,7 +470,7 @@ async function approveAndLoad() {
         tax_mode: up.grain === "inventory" ? "not_applicable" : taxMode,
         unit_of_measure: uom,
         grain_type: up.grain,
-        allow_drift_override: true,
+        allow_drift_override: allowDriftOverride,
         snapshot_timing: $("#sel-inv-timing") ? $("#sel-inv-timing").value : "closing",
         location_level: $("#sel-inv-location") ? $("#sel-inv-location").value : "store",
         time_granularity: $("#sel-inv-granularity") ? $("#sel-inv-granularity").value : "daily",
@@ -474,6 +506,13 @@ async function approveAndLoad() {
       Issues <strong>${res.quarantined_rows}</strong> ·
       Total <strong>₹${fmtNum(res.warehouse_net_total)}</strong>
     </div>${warnHtml}`;
+    if (res.status === "loaded") {
+      const mapBadge = $("#nav-mapping-badge");
+      if (mapBadge) {
+        mapBadge.hidden = true;
+        mapBadge.textContent = "0";
+      }
+    }
     await loadKPIs();
     await loadQuarantine();
     toast(ok ? "Saved" : "Check totals", ok ? "ok" : "err");
@@ -592,6 +631,7 @@ function renderQuarantineTable() {
   $$(".q-act").forEach((btn) =>
     btn.addEventListener("click", () => submitQuarantineAction(btn.dataset.id, btn.dataset.decision))
   );
+  applyRolePermissions();
 }
 
 async function loadLineage() {
@@ -744,12 +784,24 @@ function wireEvents() {
   $("#btn-quick-upload").addEventListener("click", () => switchView("upload"));
   $("#btn-refresh").addEventListener("click", () => { loadKPIs(); loadQuarantine(); toast("Updated"); });
 
-  $("#btn-menu").addEventListener("click", () => { $("#sidebar").classList.add("open"); $("#sidebar-backdrop").hidden = false; });
-  $("#sidebar-backdrop").addEventListener("click", () => { $("#sidebar").classList.remove("open"); $("#sidebar-backdrop").hidden = true; });
+  $("#btn-menu").addEventListener("click", () => {
+    const open = $("#sidebar").classList.toggle("open");
+    $("#sidebar-backdrop").hidden = !open;
+    $("#btn-menu").setAttribute("aria-expanded", String(open));
+  });
+  $("#sidebar-backdrop").addEventListener("click", () => {
+    $("#sidebar").classList.remove("open");
+    $("#sidebar-backdrop").hidden = true;
+    $("#btn-menu").setAttribute("aria-expanded", "false");
+  });
 
   $$(".tab-btn").forEach((btn) =>
     btn.addEventListener("click", () => {
-      $$(".tab-btn").forEach((b) => b.classList.toggle("active", b === btn));
+      $$(".tab-btn").forEach((b) => {
+        const isActive = b === btn;
+        b.classList.toggle("active", isActive);
+        b.setAttribute("aria-selected", String(isActive));
+      });
       $$(".tab-panel").forEach((p) => p.classList.toggle("active", p.id === btn.dataset.tab));
     })
   );
@@ -835,6 +887,24 @@ function wireEvents() {
     sessionStorage.setItem("meridian_user", state.user);
     sessionStorage.setItem("meridian_role", state.role);
     state.pendingUpload = null;
+    state.benchmarks = null;
+    const mapBadge = $("#nav-mapping-badge");
+    if (mapBadge) {
+      mapBadge.hidden = true;
+      mapBadge.textContent = "0";
+    }
+    const uploadBox = $("#upload-result-box");
+    if (uploadBox) {
+      uploadBox.hidden = true;
+      uploadBox.innerHTML = "";
+    }
+    const qaThread = $("#qa-thread");
+    if (qaThread) qaThread.innerHTML = "";
+    const repResult = $("#rep-result");
+    if (repResult) {
+      repResult.hidden = true;
+      repResult.innerHTML = "";
+    }
     try {
       await ensureToken();
       dlg.close();

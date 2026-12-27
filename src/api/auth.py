@@ -11,7 +11,6 @@ import time
 import uuid
 from dataclasses import dataclass
 
-
 _DEFAULT_DEV_SECRET = "retail-platform-dev-secret-change-in-prod"
 _REVOKED_JTIS: set[str] = set()
 

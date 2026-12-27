@@ -10,7 +10,6 @@ from typing import Any
 
 import pandas as pd
 
-
 _DATE_PATTERNS = {
     "iso_date": re.compile(r"^\d{4}-\d{2}-\d{2}(?:[ T]\d{2}:\d{2}(?::\d{2})?)?$"),
     "slash_dmy_or_mdy": re.compile(r"^\d{1,2}[/-]\d{1,2}[/-]\d{2,4}(?:\s+\d{1,2}:\d{2}(?::\d{2})?)?$"),
@@ -134,7 +133,7 @@ def _infer_logical_dtype(series: pd.Series) -> tuple[str, list[str]]:
 def _profile_column(series: pd.Series, position: int) -> ColumnProfile:
     total = len(series)
     non_null = series.dropna()
-    non_null_count = int(len(non_null))
+    non_null_count = len(non_null)
     null_count = int(total - non_null_count)
     distinct_count = int(non_null.nunique(dropna=True))
     logical_dtype, patterns = _infer_logical_dtype(series)
@@ -244,8 +243,8 @@ def profile_dataframe(df: pd.DataFrame, file_name: str, file_path: str = "", fil
         file_path=file_path,
         file_size_bytes=file_size_bytes,
         sha256=sha256,
-        row_count=int(len(df)),
-        column_count=int(len(df.columns)),
+        row_count=len(df),
+        column_count=len(df.columns),
         exact_duplicate_rows=exact_dups,
         columns=col_profiles,
         candidate_keys=candidate_keys,

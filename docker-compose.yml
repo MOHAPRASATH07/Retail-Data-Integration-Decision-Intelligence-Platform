@@ -9,7 +9,9 @@ services:
     ports:
       - "5433:5432"
     volumes:
+      - pg_data:/var/lib/postgresql/data
       - ./src/warehouse/postgres_rls.sql:/docker-entrypoint-initdb.d/01_schema_rls.sql:ro
+      - ./src/warehouse/postgres_bi_role.sql:/docker-entrypoint-initdb.d/02_bi_role.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U postgres -d retail_dw"]
       interval: 5s
@@ -39,4 +41,5 @@ services:
       "
 
 volumes:
+  pg_data:
   superset_home:

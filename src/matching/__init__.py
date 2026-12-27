@@ -12,10 +12,10 @@ from src.matching.matchers import (
 __all__ = [
     "CANONICAL_FIELDS",
     "CanonicalField",
-    "get_canonical_field",
+    "EmbeddingMatcher",
+    "HybridMatcher",
+    "LLMContextMatcher",
     "MappingProposal",
     "RuleFuzzyMatcher",
-    "EmbeddingMatcher",
-    "LLMContextMatcher",
-    "HybridMatcher",
+    "get_canonical_field",
 ]

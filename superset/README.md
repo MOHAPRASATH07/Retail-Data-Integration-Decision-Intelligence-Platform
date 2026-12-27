@@ -29,7 +29,7 @@ postgresql+psycopg2://retail_bi:retail_bi_pass@postgres:5432/retail_dw
 1. **Executive Overview (`kpi_summary`)**
    ```sql
    SELECT tenant_id, retailer_id, source_grain, unit_of_measure, tax_mode,
-          gross_units_sold, units_returned, net_units, net_sales_amt, asp
+          gross_units_sold, units_returned, net_units, net_sales_amt, avg_selling_price
    FROM retail_gold.kpi_summary;
    ```
 2. **Product Performance**

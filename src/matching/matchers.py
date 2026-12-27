@@ -6,7 +6,6 @@ import difflib
 import os
 import re
 from dataclasses import dataclass, field
-from typing import Any
 
 import numpy as np
 from sklearn.ensemble import RandomForestClassifier
@@ -14,9 +13,8 @@ from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.linear_model import LogisticRegression
 from sklearn.metrics.pairwise import cosine_similarity
 
-from src.matching.canonical import CANONICAL_FIELDS, CanonicalField, get_canonical_field
+from src.matching.canonical import CANONICAL_FIELDS, get_canonical_field
 from src.profiler.profile import ColumnProfile, DatasetProfile
-
 
 _TOKEN_SPLIT = re.compile(r"[^a-z0-9]+")
 
@@ -72,8 +70,7 @@ class RuleFuzzyMatcher:
                 seq = difflib.SequenceMatcher(None, norm_col, norm_syn).ratio()
                 jac = _token_jaccard(col.name, syn)
                 comb = 0.55 * seq + 0.45 * jac
-                if comb > best_syn:
-                    best_syn = comb
+                best_syn = max(best_syn, comb)
 
             if 0.65 <= best_syn < 1.0:
                 reasons.append(f"Name/token similarity ({best_syn:.2f}) to {cf.label}")

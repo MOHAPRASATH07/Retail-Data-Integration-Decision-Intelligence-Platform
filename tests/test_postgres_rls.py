@@ -3,12 +3,12 @@
 from __future__ import annotations
 
 import os
-from pathlib import Path
 import re
+from pathlib import Path
 
 import psycopg2
-from psycopg2 import errors
 import pytest
+from psycopg2 import errors
 
 
 def _pg_params(user: str | None = None, password: str | None = None) -> dict[str, str | int]:
@@ -26,7 +26,7 @@ def _can_connect_postgres() -> bool:
         conn = psycopg2.connect(**_pg_params(), connect_timeout=2)
         conn.close()
         return True
-    except Exception:
+    except psycopg2.OperationalError:
         return False
 
 
@@ -88,138 +88,130 @@ def test_postgres_rls_non_superuser_cross_tenant_isolation() -> None:
     app_conn = psycopg2.connect(**_pg_params(user="retail_app", password="retail_app_pass"))
     try:
         # 1. Without tenant context -> 0 rows visible
-        with app_conn:
-            with app_conn.cursor() as ac:
-                ac.execute("SELECT COUNT(*) FROM retail_gold.fact_sales_txn;")
-                assert ac.fetchone()[0] == 0
+        with app_conn, app_conn.cursor() as ac:
+            ac.execute("SELECT COUNT(*) FROM retail_gold.fact_sales_txn;")
+            assert ac.fetchone()[0] == 0
 
         # 2. Insert tenant A records inside tenant A context
-        with app_conn:
-            with app_conn.cursor() as ac:
-                ac.execute("SELECT set_config('app.current_tenant_id', 'rls_tenant_a', true);")
-                ac.execute(
-                    """
-                    INSERT INTO retail_gold.dim_retailer (retailer_id, tenant_id, retailer_name)
-                    VALUES ('ret_rls_a', 'rls_tenant_a', 'Tenant A Mart');
-                    """
-                )
-                ac.execute(
-                    """
-                    INSERT INTO retail_gold.dim_source_system (source_id, tenant_id, retailer_id, source_name, feed_type, grain_type, default_tax_mode)
-                    VALUES ('src_rls_a', 'rls_tenant_a', 'ret_rls_a', 'POS A', 'sales', 'transaction', 'exclusive');
-                    """
-                )
-                ac.execute(
-                    """
-                    INSERT INTO retail_gold.dim_store (store_sk, tenant_id, retailer_id, store_code)
-                    VALUES ('st_rls_a', 'rls_tenant_a', 'ret_rls_a', 'S01');
-                    """
-                )
-                ac.execute(
-                    """
-                    INSERT INTO retail_gold.dim_product (product_sk, tenant_id, canonical_sku)
-                    VALUES ('pr_rls_a', 'rls_tenant_a', 'SKU01');
-                    """
-                )
-                ac.execute(
-                    """
-                    INSERT INTO retail_gold.fact_sales_txn (
-                        sale_sk, tenant_id, retailer_id, source_id, source_txn_id, line_fingerprint,
-                        store_sk, product_sk, date_sk, units_sold, units_returned, tax_mode,
-                        net_sales_amt, unit_of_measure, upload_id, mapping_version_id
-                    ) VALUES (
-                        'sale_a_1', 'rls_tenant_a', 'ret_rls_a', 'src_rls_a', 'INV1', 'fp1#1',
-                        'st_rls_a', 'pr_rls_a', 20260901, 5, 1, 'exclusive',
-                        200.0, 'pcs', 'up_a_1', 'mv_a_1'
-                    );
-                    """
-                )
-                ac.execute(
-                    """
-                    INSERT INTO retail_gold.fact_sales_daily (
-                        daily_sk, tenant_id, retailer_id, source_id, store_sk, product_sk, date_sk,
-                        units_sold, units_returned, net_sales_amt, unit_of_measure, tax_mode, source_grain, upload_id
-                    ) VALUES (
-                        'day_a_1', 'rls_tenant_a', 'ret_rls_a', 'src_rls_a', 'st_rls_a', 'pr_rls_a', 20260901,
-                        5, 1, 200.0, 'pcs', 'exclusive', 'aggregated_from_txn', 'up_a_1'
-                    );
-                    """
-                )
-                ac.execute(
-                    """
-                    INSERT INTO retail_gold.meta_reconciliation_runs (
-                        run_id, tenant_id, upload_id, bronze_rows, silver_valid_rows, quarantined_rows,
-                        source_net_total, warehouse_net_total, quarantine_net_total, passed
-                    ) VALUES ('run_a_1', 'rls_tenant_a', 'up_a_1', 1, 1, 0, 200.0, 200.0, 0.0, TRUE);
-                    """
-                )
+        with app_conn, app_conn.cursor() as ac:
+            ac.execute("SELECT set_config('app.current_tenant_id', 'rls_tenant_a', true);")
+            ac.execute(
+                """
+                INSERT INTO retail_gold.dim_retailer (retailer_id, tenant_id, retailer_name)
+                VALUES ('ret_rls_a', 'rls_tenant_a', 'Tenant A Mart');
+                """
+            )
+            ac.execute(
+                """
+                INSERT INTO retail_gold.dim_source_system (source_id, tenant_id, retailer_id, source_name, feed_type, grain_type, default_tax_mode)
+                VALUES ('src_rls_a', 'rls_tenant_a', 'ret_rls_a', 'POS A', 'sales', 'transaction', 'exclusive');
+                """
+            )
+            ac.execute(
+                """
+                INSERT INTO retail_gold.dim_store (store_sk, tenant_id, retailer_id, store_code)
+                VALUES ('st_rls_a', 'rls_tenant_a', 'ret_rls_a', 'S01');
+                """
+            )
+            ac.execute(
+                """
+                INSERT INTO retail_gold.dim_product (product_sk, tenant_id, canonical_sku)
+                VALUES ('pr_rls_a', 'rls_tenant_a', 'SKU01');
+                """
+            )
+            ac.execute(
+                """
+                INSERT INTO retail_gold.fact_sales_txn (
+                    sale_sk, tenant_id, retailer_id, source_id, source_txn_id, line_fingerprint,
+                    store_sk, product_sk, date_sk, units_sold, units_returned, tax_mode,
+                    net_sales_amt, unit_of_measure, upload_id, mapping_version_id
+                ) VALUES (
+                    'sale_a_1', 'rls_tenant_a', 'ret_rls_a', 'src_rls_a', 'INV1', 'fp1#1',
+                    'st_rls_a', 'pr_rls_a', 20260901, 5, 1, 'exclusive',
+                    200.0, 'pcs', 'up_a_1', 'mv_a_1'
+                );
+                """
+            )
+            ac.execute(
+                """
+                INSERT INTO retail_gold.fact_sales_daily (
+                    daily_sk, tenant_id, retailer_id, source_id, store_sk, product_sk, date_sk,
+                    units_sold, units_returned, net_sales_amt, unit_of_measure, tax_mode, source_grain, upload_id
+                ) VALUES (
+                    'day_a_1', 'rls_tenant_a', 'ret_rls_a', 'src_rls_a', 'st_rls_a', 'pr_rls_a', 20260901,
+                    5, 1, 200.0, 'pcs', 'exclusive', 'aggregated_from_txn', 'up_a_1'
+                );
+                """
+            )
+            ac.execute(
+                """
+                INSERT INTO retail_gold.meta_reconciliation_runs (
+                    run_id, tenant_id, upload_id, bronze_rows, silver_valid_rows, quarantined_rows,
+                    source_net_total, warehouse_net_total, quarantine_net_total, passed
+                ) VALUES ('run_a_1', 'rls_tenant_a', 'up_a_1', 1, 1, 0, 200.0, 200.0, 0.0, TRUE);
+                """
+            )
 
         # 3. Tenant A sees its own row AND dbt semantic SQL / reconciliation SQL work on live PostgreSQL
-        with app_conn:
-            with app_conn.cursor() as ac:
-                ac.execute("SELECT set_config('app.current_tenant_id', 'rls_tenant_a', true);")
-                ac.execute("SELECT COUNT(*) FROM retail_gold.fact_sales_txn;")
-                assert ac.fetchone()[0] == 1
+        with app_conn, app_conn.cursor() as ac:
+            ac.execute("SELECT set_config('app.current_tenant_id', 'rls_tenant_a', true);")
+            ac.execute("SELECT COUNT(*) FROM retail_gold.fact_sales_txn;")
+            assert ac.fetchone()[0] == 1
 
-                kpi_sql = _render_dbt_sql_pg(Path("dbt/models/semantic/kpi_summary.sql").read_text(encoding="utf-8"))
-                ac.execute(kpi_sql)
-                row = ac.fetchone()
-                # (tenant_id, retailer_id, source_grain, uom, tax_mode, gross_u, ret_u, net_u, net_sales, asp)
-                assert row[0] == "rls_tenant_a"
-                assert float(row[7]) == 4.0
-                assert float(row[8]) == 200.0
-                assert float(row[9]) == 50.0  # 200 / (5 - 1) = 50.0
+            kpi_sql = _render_dbt_sql_pg(Path("dbt/models/semantic/kpi_summary.sql").read_text(encoding="utf-8"))
+            ac.execute(kpi_sql)
+            row = ac.fetchone()
+            # (tenant_id, retailer_id, source_grain, uom, tax_mode, gross_u, ret_u, net_u, net_sales, asp)
+            assert row[0] == "rls_tenant_a"
+            assert float(row[7]) == 4.0
+            assert float(row[8]) == 200.0
+            assert float(row[9]) == 50.0  # 200 / (5 - 1) = 50.0
 
-                rec_sql = _render_dbt_sql_pg(Path("dbt/tests/reconcile_sales_totals.sql").read_text(encoding="utf-8"))
-                ac.execute(rec_sql)
-                assert ac.fetchall() == []
+            rec_sql = _render_dbt_sql_pg(Path("dbt/tests/reconcile_sales_totals.sql").read_text(encoding="utf-8"))
+            ac.execute(rec_sql)
+            assert ac.fetchall() == []
 
         # 4. Duplicate (tenant_id, source_id, source_txn_id, line_fingerprint) rejected by UNIQUE constraint
-        with pytest.raises(errors.UniqueViolation):
-            with app_conn:
-                with app_conn.cursor() as ac:
-                    ac.execute("SELECT set_config('app.current_tenant_id', 'rls_tenant_a', true);")
-                    ac.execute(
-                        """
-                        INSERT INTO retail_gold.fact_sales_txn (
-                            sale_sk, tenant_id, retailer_id, source_id, source_txn_id, line_fingerprint,
-                            store_sk, product_sk, date_sk, units_sold, units_returned, tax_mode,
-                            net_sales_amt, unit_of_measure, upload_id, mapping_version_id
-                        ) VALUES (
-                            'sale_a_dup', 'rls_tenant_a', 'ret_rls_a', 'src_rls_a', 'INV1', 'fp1#1',
-                            'st_rls_a', 'pr_rls_a', 20260901, 5, 1, 'exclusive',
-                            200.0, 'pcs', 'up_a_2', 'mv_a_1'
-                        );
-                        """
-                    )
+        with pytest.raises(errors.UniqueViolation), app_conn, app_conn.cursor() as ac:
+            ac.execute("SELECT set_config('app.current_tenant_id', 'rls_tenant_a', true);")
+            ac.execute(
+                """
+                INSERT INTO retail_gold.fact_sales_txn (
+                    sale_sk, tenant_id, retailer_id, source_id, source_txn_id, line_fingerprint,
+                    store_sk, product_sk, date_sk, units_sold, units_returned, tax_mode,
+                    net_sales_amt, unit_of_measure, upload_id, mapping_version_id
+                ) VALUES (
+                    'sale_a_dup', 'rls_tenant_a', 'ret_rls_a', 'src_rls_a', 'INV1', 'fp1#1',
+                    'st_rls_a', 'pr_rls_a', 20260901, 5, 1, 'exclusive',
+                    200.0, 'pcs', 'up_a_2', 'mv_a_1'
+                );
+                """
+            )
 
         # 5. Tenant B sees ZERO rows across all tenant-scoped tables
-        with app_conn:
-            with app_conn.cursor() as ac:
-                ac.execute("SELECT set_config('app.current_tenant_id', 'rls_tenant_b', true);")
-                for tbl in (
-                    "dim_retailer",
-                    "dim_source_system",
-                    "dim_store",
-                    "dim_product",
-                    "fact_sales_txn",
-                    "fact_sales_daily",
-                    "meta_reconciliation_runs",
-                ):
-                    ac.execute(f"SELECT COUNT(*) FROM retail_gold.{tbl};")
-                    assert ac.fetchone()[0] == 0, f"RLS leak detected in {tbl}!"
+        with app_conn, app_conn.cursor() as ac:
+            ac.execute("SELECT set_config('app.current_tenant_id', 'rls_tenant_b', true);")
+            for tbl in (
+                "dim_retailer",
+                "dim_source_system",
+                "dim_store",
+                "dim_product",
+                "fact_sales_txn",
+                "fact_sales_daily",
+                "meta_reconciliation_runs",
+            ):
+                ac.execute(f"SELECT COUNT(*) FROM retail_gold.{tbl};")
+                assert ac.fetchone()[0] == 0, f"RLS leak detected in {tbl}!"
 
         # 6. Tenant B attempting to INSERT a row spoofed with tenant_id='rls_tenant_a' is BLOCKED by WITH CHECK policy!
-        with pytest.raises(errors.InsufficientPrivilege):
-            with app_conn:
-                with app_conn.cursor() as ac:
-                    ac.execute("SELECT set_config('app.current_tenant_id', 'rls_tenant_b', true);")
-                    ac.execute(
-                        """
+        with pytest.raises(errors.InsufficientPrivilege), app_conn, app_conn.cursor() as ac:
+            ac.execute("SELECT set_config('app.current_tenant_id', 'rls_tenant_b', true);")
+            ac.execute(
+                """
                         INSERT INTO retail_gold.dim_retailer (retailer_id, tenant_id, retailer_name)
                         VALUES ('ret_spoof', 'rls_tenant_a', 'Spoofed');
                         """
-                    )
+            )
     finally:
         app_conn.close()
         # Clean up test records

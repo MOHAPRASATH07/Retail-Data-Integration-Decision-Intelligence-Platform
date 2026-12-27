@@ -1,6 +1,7 @@
 """End-to-end integration check on a real slice of UCI Online Retail (if present in data/raw)."""
 
 from pathlib import Path
+
 import pandas as pd
 
 from src.analytics.kpis import compute_kpi_summary

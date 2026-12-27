@@ -1,6 +1,10 @@
 """Phase 5 tests: fixed-origin forecasting (zero test-lag leakage), stateful sim & replenishment."""
 
-from src.forecasting.demand_model import evaluate_cost_sensitivity, evaluate_forecasting_models, generate_censored_retail_panel
+from src.forecasting.demand_model import (
+    evaluate_cost_sensitivity,
+    evaluate_forecasting_models,
+    generate_censored_retail_panel,
+)
 from src.forecasting.replenishment import compute_replenishment
 
 

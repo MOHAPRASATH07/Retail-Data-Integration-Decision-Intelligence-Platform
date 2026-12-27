@@ -1,6 +1,7 @@
 """Phase 1 tests: file profiling, ambiguity warnings, and UCI Online Retail verification."""
 
 from pathlib import Path
+
 import pandas as pd
 
 from src.profiler.profile import compute_sha256, profile_dataframe, profile_file

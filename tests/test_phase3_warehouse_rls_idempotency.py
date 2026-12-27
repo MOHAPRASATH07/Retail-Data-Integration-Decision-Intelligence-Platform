@@ -1,6 +1,7 @@
 """Phase 3 tests: row-order-independent identity, daily dedup, DB reconciliation & tenant isolation."""
 
 from pathlib import Path
+
 import pandas as pd
 
 from src.warehouse.engine import RetailWarehouse

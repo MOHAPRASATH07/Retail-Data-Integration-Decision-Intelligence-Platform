@@ -115,9 +115,13 @@ def _require_writer(auth: AuthContext = Depends(_require_auth)) -> AuthContext:
 
 def create_app(db_path: str | Path = "data/warehouse.duckdb") -> FastAPI:
     app = FastAPI(title="Retail Data Integration & Decision Intelligence API", version="0.3.0")
+    cors_origins_raw = os.getenv("RETAIL_CORS_ORIGINS", "http://127.0.0.1:8000,http://localhost:8000")
+    cors_origins = [origin.strip() for origin in cors_origins_raw.split(",") if origin.strip()]
+    max_upload_mb = float(os.getenv("RETAIL_MAX_UPLOAD_MB", "50"))
+    max_upload_bytes = int(max_upload_mb * 1024 * 1024)
     app.add_middleware(
         CORSMiddleware,
-        allow_origins=["*"],
+        allow_origins=cors_origins,
         allow_credentials=True,
         allow_methods=["*"],
         allow_headers=["*"],
@@ -173,13 +177,13 @@ def create_app(db_path: str | Path = "data/warehouse.duckdb") -> FastAPI:
                 if fp.is_file() and fp.suffix in {".py", ".sql", ".yml", ".yaml", ".js", ".css", ".html"}:
                     latest_code_mtime = max(latest_code_mtime, fp.stat().st_mtime)
 
-        now_ts = dt.datetime.now(dt.timezone.utc).timestamp()
+        now_ts = dt.datetime.now(dt.UTC).timestamp()
 
         def _classify(path: Path) -> tuple[str, str | None]:
             if not path.exists():
                 return "missing", None
             mtime = path.stat().st_mtime
-            iso = dt.datetime.fromtimestamp(mtime, tz=dt.timezone.utc).isoformat()
+            iso = dt.datetime.fromtimestamp(mtime, tz=dt.UTC).isoformat()
             if mtime < latest_code_mtime:
                 return "stale", iso
             if (now_ts - mtime) <= 86400:
@@ -297,7 +301,12 @@ def create_app(db_path: str | Path = "data/warehouse.duckdb") -> FastAPI:
         source_id: str = Form(...),
         auth: AuthContext = Depends(_require_writer),
     ) -> dict[str, Any]:
-        raw_bytes = await file.read()
+        raw_bytes = await file.read(max_upload_bytes + 1)
+        if len(raw_bytes) > max_upload_bytes:
+            raise HTTPException(
+                status_code=413,
+                detail=f"File exceeds maximum allowed upload size of {max_upload_mb:g} MB.",
+            )
         sha256 = hashlib.sha256(raw_bytes).hexdigest()
         df = _read_upload_bytes(file.filename or "upload.csv", raw_bytes)
 
@@ -334,6 +343,44 @@ def create_app(db_path: str | Path = "data/warehouse.duckdb") -> FastAPI:
             raise HTTPException(status_code=404, detail="Staged file not found.")
         if staged["tenant_id"] != auth.tenant_id:
             raise HTTPException(status_code=403, detail="Cross-tenant staged file access denied.")
+
+        # Guard duplicate file / tax_mode before persisting a new approved mapping decision
+        dup_file = wh.conn.execute(
+            "SELECT upload_id FROM meta_uploads WHERE tenant_id = ? AND source_id = ? AND file_sha256 = ? AND status = 'loaded'",
+            [auth.tenant_id, req.source_id, staged["sha256"]],
+        ).fetchone()
+        if req.grain_type != "inventory" and req.tax_mode not in {"inclusive", "exclusive"} and dup_file is None:
+            return {
+                "upload_id": "",
+                "status": "blocked_tax_unknown",
+                "bronze_rows": len(staged["df"]),
+                "silver_valid_rows": 0,
+                "quarantined_rows": 0,
+                "source_net_total": 0.0,
+                "warehouse_net_total": 0.0,
+                "quarantine_net_total": 0.0,
+                "reconciliation_passed": False,
+                "drift_report": None,
+                "message": "Blocked: tax_mode is 'unknown'. Confirm whether amounts include or exclude tax before calculating net sales.",
+                "warnings": [],
+                "identical_line_reviews": [],
+            }
+        if dup_file is not None:
+            return {
+                "upload_id": dup_file[0],
+                "status": "duplicate_file_skipped",
+                "bronze_rows": len(staged["df"]),
+                "silver_valid_rows": 0,
+                "quarantined_rows": 0,
+                "source_net_total": 0.0,
+                "warehouse_net_total": 0.0,
+                "quarantine_net_total": 0.0,
+                "reconciliation_passed": True,
+                "drift_report": None,
+                "message": f"File '{staged['file_name']}' already ingested as upload {dup_file[0]} (SHA-256 match). Skipped cleanly.",
+                "warnings": [],
+                "identical_line_reviews": [],
+            }
 
         mv_id = wh.save_approved_mapping(
             tenant_id=auth.tenant_id,
@@ -414,8 +461,8 @@ def create_app(db_path: str | Path = "data/warehouse.duckdb") -> FastAPI:
     @app.get("/analytics/kpis")
     def get_kpis(retailer_id: str | None = None, auth: AuthContext = Depends(_require_auth)) -> dict[str, Any]:
         summary = compute_kpi_summary(wh, auth.tenant_id, retailer_id=retailer_id)
-        top_products = get_product_performance(wh, auth.tenant_id, limit=10)
-        trend = get_daily_sales_trend(wh, auth.tenant_id)
+        top_products = get_product_performance(wh, auth.tenant_id, retailer_id=retailer_id, limit=10)
+        trend = get_daily_sales_trend(wh, auth.tenant_id, retailer_id=retailer_id)
         return {
             "summary": summary.to_dict(),
             "top_products": top_products.to_dict(orient="records"),

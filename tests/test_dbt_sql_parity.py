@@ -1,7 +1,8 @@
 """Verify dbt SQL definitions match Python KPI engine & mixed-grain guard blocks double counting."""
 
-from pathlib import Path
 import re
+from pathlib import Path
+
 import pandas as pd
 
 from src.analytics.kpis import compute_kpi_summary

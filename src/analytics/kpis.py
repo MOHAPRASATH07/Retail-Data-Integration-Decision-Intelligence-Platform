@@ -229,11 +229,22 @@ def compute_kpi_summary(
     )
 
 
-def get_product_performance(wh: RetailWarehouse, tenant_id: str, limit: int = 15) -> pd.DataFrame:
+def get_product_performance(
+    wh: RetailWarehouse,
+    tenant_id: str,
+    retailer_id: str | None = None,
+    limit: int = 15,
+) -> pd.DataFrame:
     """Top products by net sales using governed ratio-of-sums ASP."""
     tid = wh._require_tenant(tenant_id)
+    params: list[Any] = [tid]
+    ret_filter = ""
+    if retailer_id:
+        ret_filter = " AND f.retailer_id = ?"
+        params.append(retailer_id)
+    params.append(limit)
     return wh.conn.execute(
-        """
+        f"""
         SELECT
             p.canonical_sku,
             COALESCE(MAX(p.product_name), p.canonical_sku) AS product_name,
@@ -245,29 +256,38 @@ def get_product_performance(wh: RetailWarehouse, tenant_id: str, limit: int = 15
             CASE WHEN SUM(f.units_sold - f.units_returned) > 0 THEN SUM(f.net_sales_amt) / SUM(f.units_sold - f.units_returned) ELSE NULL END AS asp
         FROM fact_sales_daily f
         JOIN dim_product p ON f.product_sk = p.product_sk AND f.tenant_id = p.tenant_id
-        WHERE f.tenant_id = ?
+        WHERE f.tenant_id = ? {ret_filter}
         GROUP BY p.canonical_sku
         ORDER BY net_sales_amt DESC
         LIMIT ?
         """,
-        [tid, limit],
+        params,
     ).df()
 
 
-def get_daily_sales_trend(wh: RetailWarehouse, tenant_id: str) -> pd.DataFrame:
+def get_daily_sales_trend(
+    wh: RetailWarehouse,
+    tenant_id: str,
+    retailer_id: str | None = None,
+) -> pd.DataFrame:
     """Daily revenue and unit trend strictly from Gold fact_sales_daily."""
     tid = wh._require_tenant(tenant_id)
+    params: list[Any] = [tid]
+    ret_filter = ""
+    if retailer_id:
+        ret_filter = " AND retailer_id = ?"
+        params.append(retailer_id)
     return wh.conn.execute(
-        """
+        f"""
         SELECT
             business_date,
             SUM(units_sold) AS gross_units_sold,
             SUM(units_returned) AS units_returned,
             SUM(net_sales_amt) AS net_sales_amt
         FROM fact_sales_daily
-        WHERE tenant_id = ?
+        WHERE tenant_id = ? {ret_filter}
         GROUP BY business_date
         ORDER BY business_date
         """,
-        [tid],
+        params,
     ).df()

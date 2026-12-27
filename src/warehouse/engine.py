@@ -6,7 +6,7 @@ import hashlib
 import json
 import uuid
 from dataclasses import asdict, dataclass, field
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -46,7 +46,7 @@ class IngestResult:
 
 
 def _now_iso() -> str:
-    return datetime.now(timezone.utc).isoformat()
+    return datetime.now(UTC).isoformat()
 
 
 def _stable_id(*parts: str) -> str:
@@ -486,6 +486,11 @@ class RetailWarehouse:
 
         source_net_total = 0.0
 
+        def _q(row_num: int, rule_id: str, reason: str, amt: float, payload: str) -> None:
+            quarantine_rows.append(
+                (f"q_{uuid.uuid4().hex[:12]}", tid, upload_id, row_num, rule_id, reason, amt, payload, _now_iso(), "quarantined")
+            )
+
         for idx, row in df.iterrows():
             raw_json = row.to_json(date_format="iso")
             raw_amt = 0.0
@@ -497,25 +502,21 @@ class RetailWarehouse:
             except (TypeError, ValueError):
                 raw_amt = 0.0
             source_net_total += raw_amt
-
-            def _q(rule_id: str, reason: str) -> None:
-                quarantine_rows.append(
-                    (f"q_{uuid.uuid4().hex[:12]}", tid, upload_id, int(idx) + 1, rule_id, reason, raw_amt, raw_json, _now_iso(), "quarantined")
-                )
+            row_num = int(idx) + 1
 
             if not date_col or pd.isna(row.get(date_col)):
-                _q("DQ_MISSING_DATE", "Missing business_date")
+                _q(row_num, "DQ_MISSING_DATE", "Missing business_date", raw_amt, raw_json)
                 continue
             parsed_dt = pd.to_datetime(row.get(date_col), errors="coerce", dayfirst=False)
             if pd.isna(parsed_dt):
                 parsed_dt = pd.to_datetime(row.get(date_col), errors="coerce", dayfirst=True)
             if pd.isna(parsed_dt):
-                _q("DQ_INVALID_DATE", f"Unparseable date value: '{row.get(date_col)}'")
+                _q(row_num, "DQ_INVALID_DATE", f"Unparseable date value: '{row.get(date_col)}'", raw_amt, raw_json)
                 continue
             bdate = parsed_dt.date()
 
             if not sku_col or pd.isna(row.get(sku_col)) or str(row.get(sku_col)).strip() == "":
-                _q("DQ_MISSING_SKU", "Missing product_id / SKU")
+                _q(row_num, "DQ_MISSING_SKU", "Missing product_id / SKU", raw_amt, raw_json)
                 continue
             sku_val = str(row.get(sku_col)).strip()
 
@@ -524,28 +525,39 @@ class RetailWarehouse:
             except (TypeError, ValueError):
                 qty_raw = None
             if qty_raw is None:
-                _q("DQ_INVALID_QTY", "Missing or non-numeric quantity")
+                _q(row_num, "DQ_INVALID_QTY", "Missing or non-numeric quantity", raw_amt, raw_json)
                 continue
 
             if amt_col:
                 try:
                     net_amt = float(row[amt_col])
                 except (TypeError, ValueError):
-                    _q("DQ_INVALID_AMOUNT", f"Non-numeric sales amount: '{row.get(amt_col)}'")
+                    _q(row_num, "DQ_INVALID_AMOUNT", f"Non-numeric sales amount: '{row.get(amt_col)}'", raw_amt, raw_json)
                     continue
             elif qty_raw is not None and price_col and pd.notna(row.get(price_col)):
                 try:
                     net_amt = qty_raw * float(row[price_col])
                 except (TypeError, ValueError):
-                    _q("DQ_INVALID_PRICE", f"Non-numeric unit_price: '{row.get(price_col)}'")
+                    _q(row_num, "DQ_INVALID_PRICE", f"Non-numeric unit_price: '{row.get(price_col)}'", raw_amt, raw_json)
                     continue
             else:
-                _q("DQ_MISSING_AMOUNT", "No sales amount or unit_price available")
+                _q(row_num, "DQ_MISSING_AMOUNT", "No sales amount or unit_price available", raw_amt, raw_json)
                 continue
 
-            row_uom = str(row[uom_col]).strip().lower() if uom_col and pd.notna(row.get(uom_col)) else unit_of_measure
-            if row_uom != unit_of_measure:
-                _q("DQ_UNIT_MISMATCH", f"Unit '{row_uom}' conflicts with source unit '{unit_of_measure}'")
+            row_uom = str(row[uom_col]).strip().lower() if uom_col and pd.notna(row.get(uom_col)) else unit_of_measure.lower()
+            if row_uom != unit_of_measure.lower():
+                _q(row_num, "DQ_UNIT_MISMATCH", f"Unit '{row_uom}' conflicts with source unit '{unit_of_measure}'", raw_amt, raw_json)
+                continue
+
+            try:
+                disc_val = float(row[disc_col]) if disc_col and pd.notna(row.get(disc_col)) else 0.0
+            except (TypeError, ValueError):
+                _q(row_num, "DQ_INVALID_DISCOUNT", f"Non-numeric discount_amt: '{row.get(disc_col)}'", raw_amt, raw_json)
+                continue
+            try:
+                tax_val = float(row[tax_col]) if tax_col and pd.notna(row.get(tax_col)) else 0.0
+            except (TypeError, ValueError):
+                _q(row_num, "DQ_INVALID_TAX", f"Non-numeric tax_amt: '{row.get(tax_col)}'", raw_amt, raw_json)
                 continue
 
             store_code = str(row[store_col]).strip() if store_col and pd.notna(row.get(store_col)) else "DEFAULT_STORE"
@@ -559,8 +571,6 @@ class RetailWarehouse:
 
             units_sold = max(0.0, qty_raw)
             units_returned = abs(qty_raw) if qty_raw < 0 else 0.0
-            disc_val = float(row[disc_col]) if disc_col and pd.notna(row.get(disc_col)) else 0.0
-            tax_val = float(row[tax_col]) if tax_col and pd.notna(row.get(tax_col)) else 0.0
 
             if grain_type == "transaction":
                 if has_txn_col and pd.notna(row.get(txn_col)):
@@ -579,7 +589,7 @@ class RetailWarehouse:
                     content_occ_counter[(txn_id, content_sig)] = occ
                     line_fp = f"{content_sig}#{occ}"
                     if (txn_id, line_fp) in existing_txn_fps or (txn_id, line_fp) in seen_txn_fps:
-                        _q("DQ_DUPLICATE_TXN", f"Duplicate transaction line ({txn_id}, fp={line_fp})")
+                        _q(row_num, "DQ_DUPLICATE_TXN", f"Duplicate transaction line ({txn_id}, fp={line_fp})", raw_amt, raw_json)
                         continue
                     if occ > 1:
                         identical_line_reviews.append(
@@ -597,7 +607,7 @@ class RetailWarehouse:
                 else:
                     comp = (store_code, sku_val, str(bdate), f"{qty_raw:.4f}:{net_amt:.4f}")
                     if comp in seen_composite:
-                        _q("DQ_SUSPECTED_DUPLICATE", "Suspected duplicate row (no source_txn_id provided)")
+                        _q(row_num, "DQ_SUSPECTED_DUPLICATE", "Suspected duplicate row (no source_txn_id provided)", raw_amt, raw_json)
                         continue
                     seen_composite.add(comp)
                     txn_id = f"NOID_{upload_id}_{idx}"
@@ -630,7 +640,7 @@ class RetailWarehouse:
             else:
                 daily_sk = _stable_id(tid, source_id, store_sk, product_sk, str(bdate))
                 if daily_sk in existing_daily_keys or daily_sk in seen_daily_keys:
-                    _q("DQ_DUPLICATE_DAILY", f"Duplicate daily record for ({store_code}, {sku_val}, {bdate})")
+                    _q(row_num, "DQ_DUPLICATE_DAILY", f"Duplicate daily record for ({store_code}, {sku_val}, {bdate})", raw_amt, raw_json)
                     continue
                 seen_daily_keys.add(daily_sk)
                 valid_daily_rows.append(
@@ -657,7 +667,7 @@ class RetailWarehouse:
         try:
             self.conn.execute(
                 "INSERT INTO bronze_raw_files VALUES (?, ?, ?, ?, ?, ?)",
-                [upload_id, tid, source_id, file_name, df.head(50).to_json(orient="records", date_format="iso"), _now_iso()],
+                [upload_id, tid, source_id, file_name, df.head(5000).to_json(orient="records", date_format="iso"), _now_iso()],
             )
             if new_stores:
                 self.conn.executemany("INSERT OR IGNORE INTO dim_store VALUES (?, ?, ?, ?, ?)", list(new_stores.values()))
@@ -901,6 +911,11 @@ class RetailWarehouse:
         new_products: dict[str, tuple[Any, ...]] = {}
         source_soh_total = 0.0
 
+        def _q_inv(row_num: int, rule_id: str, reason: str, soh_val: float, payload: str) -> None:
+            quarantine_rows.append(
+                (f"q_{uuid.uuid4().hex[:12]}", tid, upload_id, row_num, rule_id, reason, soh_val, payload, _now_iso(), "quarantined")
+            )
+
         for idx, row in df.iterrows():
             raw_json = row.to_json(date_format="iso")
             raw_soh = 0.0
@@ -910,43 +925,39 @@ class RetailWarehouse:
             except (TypeError, ValueError):
                 raw_soh = 0.0
             source_soh_total += raw_soh
-
-            def _q(rule_id: str, reason: str) -> None:
-                quarantine_rows.append(
-                    (f"q_{uuid.uuid4().hex[:12]}", tid, upload_id, int(idx) + 1, rule_id, reason, raw_soh, raw_json, _now_iso(), "quarantined")
-                )
+            row_num = int(idx) + 1
 
             if not sku_col or pd.isna(row.get(sku_col)) or str(row.get(sku_col)).strip() == "":
-                _q("DQ_MISSING_SKU", "Missing product_id / SKU")
+                _q_inv(row_num, "DQ_MISSING_SKU", "Missing product_id / SKU", raw_soh, raw_json)
                 continue
             sku_val = str(row[sku_col]).strip()
 
             if not date_col or pd.isna(row.get(date_col)):
-                _q("DQ_MISSING_DATE", "Missing snapshot timestamp / date")
+                _q_inv(row_num, "DQ_MISSING_DATE", "Missing snapshot timestamp / date", raw_soh, raw_json)
                 continue
             dt_val = pd.to_datetime(row.get(date_col), errors="coerce")
             if pd.isna(dt_val):
                 dt_val = pd.to_datetime(row.get(date_col), errors="coerce", dayfirst=True)
             if pd.isna(dt_val):
-                _q("DQ_INVALID_DATE", f"Unparseable snapshot timestamp: '{row.get(date_col)}'")
+                _q_inv(row_num, "DQ_INVALID_DATE", f"Unparseable snapshot timestamp: '{row.get(date_col)}'", raw_soh, raw_json)
                 continue
 
             # Missing stock MUST NOT be interpreted as zero!
             if not soh_col or pd.isna(row.get(soh_col)) or str(row.get(soh_col)).strip() == "":
-                _q("DQ_MISSING_STOCK", "Missing stock_on_hand (never coerced to 0)")
+                _q_inv(row_num, "DQ_MISSING_STOCK", "Missing stock_on_hand (never coerced to 0)", raw_soh, raw_json)
                 continue
             try:
                 soh = float(row[soh_col])
             except (TypeError, ValueError):
-                _q("DQ_INVALID_STOCK", f"Non-numeric stock_on_hand: '{row.get(soh_col)}'")
+                _q_inv(row_num, "DQ_INVALID_STOCK", f"Non-numeric stock_on_hand: '{row.get(soh_col)}'", raw_soh, raw_json)
                 continue
             if soh < 0:
-                _q("DQ_NEGATIVE_STOCK", f"Negative stock_on_hand ({soh}) requires adjustment review")
+                _q_inv(row_num, "DQ_NEGATIVE_STOCK", f"Negative stock_on_hand ({soh}) requires adjustment review", raw_soh, raw_json)
                 continue
 
-            row_uom = str(row[uom_col]).strip().lower() if uom_col and pd.notna(row.get(uom_col)) else unit_of_measure
+            row_uom = str(row[uom_col]).strip().lower() if uom_col and pd.notna(row.get(uom_col)) else unit_of_measure.lower()
             if row_uom != unit_of_measure.lower():
-                _q("DQ_UNIT_MISMATCH", f"Inventory unit '{row_uom}' conflicts with source unit '{unit_of_measure}'")
+                _q_inv(row_num, "DQ_UNIT_MISMATCH", f"Inventory unit '{row_uom}' conflicts with source unit '{unit_of_measure}'", raw_soh, raw_json)
                 continue
 
             store_code = str(row[store_col]).strip() if store_col and pd.notna(row.get(store_col)) else "DEFAULT_STORE"
@@ -956,10 +967,10 @@ class RetailWarehouse:
 
             inv_sk = _stable_id(tid, source_id, store_sk, product_sk, snap_ts, location_level, snapshot_timing)
             if inv_sk in seen_keys:
-                _q("DQ_DUPLICATE_INVENTORY", f"Ambiguous intra-file duplicate snapshot ({store_code}, {sku_val}, {snap_ts}, {location_level}, {snapshot_timing})")
+                _q_inv(row_num, "DQ_DUPLICATE_INVENTORY", f"Ambiguous intra-file duplicate snapshot ({store_code}, {sku_val}, {snap_ts}, {location_level}, {snapshot_timing})", raw_soh, raw_json)
                 continue
             if inv_sk in existing_keys:
-                _q("DQ_DUPLICATE_INVENTORY", f"Duplicate inventory snapshot already stored ({store_code}, {sku_val}, {snap_ts}, {location_level}, {snapshot_timing})")
+                _q_inv(row_num, "DQ_DUPLICATE_INVENTORY", f"Duplicate inventory snapshot already stored ({store_code}, {sku_val}, {snap_ts}, {location_level}, {snapshot_timing})", raw_soh, raw_json)
                 continue
             seen_keys.add(inv_sk)
 
@@ -1000,7 +1011,7 @@ class RetailWarehouse:
         try:
             self.conn.execute(
                 "INSERT INTO bronze_raw_files VALUES (?, ?, ?, ?, ?, ?)",
-                [upload_id, tid, source_id, file_name, df.head(50).to_json(orient="records", date_format="iso"), _now_iso()],
+                [upload_id, tid, source_id, file_name, df.head(5000).to_json(orient="records", date_format="iso"), _now_iso()],
             )
             if new_stores:
                 self.conn.executemany("INSERT OR IGNORE INTO dim_store VALUES (?, ?, ?, ?, ?)", list(new_stores.values()))

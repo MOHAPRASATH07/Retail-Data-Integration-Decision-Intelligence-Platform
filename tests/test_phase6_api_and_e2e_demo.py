@@ -1,6 +1,7 @@
 """Phase 6 E2E test: HMAC bearer auth, RBAC, tenant isolation & 5-min demo flow."""
 
 from pathlib import Path
+
 from fastapi.testclient import TestClient
 
 from src.api.app import create_app
@@ -56,11 +57,11 @@ def test_full_5min_demo_workflow_with_auth_and_isolation(tmp_path: Path) -> None
 
     # Upload unfamiliar v1 CSV with 1 invalid date row
     csv_v1 = (
-        "receipt_no,product_ref,item_description,bill_dt,units,amount\n"
-        "R101,SKU1,Milk 1L,2026-09-01,2,120.0\n"
-        "R102,SKU2,Bread,2026-09-01,1,45.0\n"
-        "R103,SKU2,Bread,BAD_DT,3,135.0\n"
-    ).encode("utf-8")
+        b"receipt_no,product_ref,item_description,bill_dt,units,amount\n"
+        b"R101,SKU1,Milk 1L,2026-09-01,2,120.0\n"
+        b"R102,SKU2,Bread,2026-09-01,1,45.0\n"
+        b"R103,SKU2,Bread,BAD_DT,3,135.0\n"
+    )
 
     prof_res = client.post(
         "/ingest/profile-and-propose",
@@ -125,10 +126,10 @@ def test_full_5min_demo_workflow_with_auth_and_isolation(tmp_path: Path) -> None
 
     # Upload v2 with renamed column & overlapping R101
     csv_v2 = (
-        "receipt_no,product_ref,item_description,bill_dt,units,net_revenue\n"
-        "R101,SKU1,Milk 1L,2026-09-01,2,120.0\n"
-        "R104,SKU3,Butter,2026-09-02,2,200.0\n"
-    ).encode("utf-8")
+        b"receipt_no,product_ref,item_description,bill_dt,units,net_revenue\n"
+        b"R101,SKU1,Milk 1L,2026-09-01,2,120.0\n"
+        b"R104,SKU3,Butter,2026-09-02,2,200.0\n"
+    )
     prof_v2 = client.post(
         "/ingest/profile-and-propose",
         headers=headers,
