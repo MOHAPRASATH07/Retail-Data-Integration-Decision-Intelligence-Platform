@@ -16,13 +16,13 @@ Open **http://127.0.0.1:8088** and sign in with your configured admin credential
 
 ## Connect to Governed `retail_gold`
 
-Add a PostgreSQL database connection in **Settings → Database Connections → + Database**:
+Add a PostgreSQL database connection in **Settings → Database Connections → + Database** using the dedicated **read-only `retail_bi` role** (apply `src/warehouse/postgres_bi_role.sql` first):
 
 ```text
-postgresql+psycopg2://retail_app:retail_app_pass@postgres:5432/retail_dw
+postgresql+psycopg2://retail_bi:retail_bi_pass@postgres:5432/retail_dw
 ```
 
-> **Security note:** Never expose the `postgres` superuser account or browser-supplied tenant IDs to BI queries. Use a restricted read-only role with PostgreSQL Row-Level Security (`app.current_tenant_id`) enforced via your auth layer when serving multi-tenant embedded dashboards.
+> **Security note:** `retail_bi` has `NOSUPERUSER NOBYPASSRLS`, zero write permissions, and no `SELECT` access to `silver_quarantine`, `meta_uploads`, or `meta_transformation_lineage`. Set `app.current_tenant_id` in your RLS session hook for multi-tenant embedded dashboards.
 
 ## Governed Dashboard SQL Queries (Match `retail_gold.kpi_summary`)
 
