@@ -16,7 +16,6 @@ dependencies = [
     "uvicorn>=0.30",
     "python-multipart>=0.0.9",
     "pydantic>=2.8",
-    "streamlit>=1.38",
     "plotly>=5.22",
     "psycopg2-binary>=2.9",
     "SQLAlchemy>=2.0",

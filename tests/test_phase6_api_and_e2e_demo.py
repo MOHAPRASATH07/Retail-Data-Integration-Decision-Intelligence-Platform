@@ -168,17 +168,21 @@ def test_full_5min_demo_workflow_with_auth_and_isolation(tmp_path: Path) -> None
     app.state.warehouse.close()
 
 
-def test_streamlit_all_8_screens_render_without_exceptions(tmp_path: Path, monkeypatch) -> None:
-    from streamlit.testing.v1 import AppTest
+def test_meridian_web_app_serves_cleanly(tmp_path: Path) -> None:
+    """Verify the Meridian web frontend is served with no-store cache headers and valid static assets."""
+    app = create_app(db_path=tmp_path / "web_smoke.duckdb")
+    client = TestClient(app)
 
-    monkeypatch.setenv("RETAIL_DB_PATH", str(tmp_path / "st_test.duckdb"))
-    at = AppTest.from_file("src/ui/streamlit_app.py").run(timeout=20)
-    assert len(at.exception) == 0
+    idx = client.get("/")
+    assert idx.status_code == 200
+    assert "no-store" in idx.headers.get("cache-control", "")
+    assert "Meridian" in idx.text
+    assert "Inventory Snapshot" in idx.text
+    assert "System Checks (Developer Diagnostics)" in idx.text
 
-    options = list(at.sidebar.radio("nav_screen").options)
-    for option in options:
-        at = at.sidebar.radio("nav_screen").set_value(option).run(timeout=20)
-        assert len(at.exception) == 0, f"Streamlit screen '{option}' raised exception: {at.exception}"
+    assert client.get("/static/app.js").status_code == 200
+    assert client.get("/static/styles.css").status_code == 200
+    app.state.warehouse.close()
 
 
 def test_api_token_expiry_revocation_rotation_and_endpoint_rbac(tmp_path: Path, monkeypatch) -> None:
