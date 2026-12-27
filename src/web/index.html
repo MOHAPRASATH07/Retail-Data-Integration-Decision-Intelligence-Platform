@@ -1,0 +1,708 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Meridian · Retail Data Intelligence</title>
+  <link rel="stylesheet" href="/static/styles.css?v=20261227c" />
+</head>
+<body>
+  <div class="app-shell">
+    <div id="sidebar-backdrop" class="sidebar-backdrop" hidden></div>
+
+    <!-- Obsidian Sidebar Navigation -->
+    <aside id="sidebar" class="sidebar" aria-label="Primary navigation">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 2L2 7l10 5 10-5-10-5z"></path>
+            <path d="M2 17l10 5 10-5"></path>
+            <path d="M2 12l10 5 10-5"></path>
+          </svg>
+        </div>
+        <div>
+          <div class="brand-name">Meridian</div>
+          <div class="brand-sub">Retail Data Intelligence</div>
+        </div>
+      </div>
+
+      <nav class="nav-list">
+        <div class="nav-section">Monitor</div>
+        <button class="nav-item active" data-view="overview" type="button">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg>
+          <span>Overview</span>
+        </button>
+
+        <div class="nav-section">Onboarding</div>
+        <button class="nav-item" data-view="upload" type="button">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+          <span>Upload Files</span>
+        </button>
+        <button class="nav-item" data-view="mappings" type="button">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="16 3 21 3 21 8"/><line x1="4" y1="20" x2="21" y2="3"/><polyline points="21 16 21 21 16 21"/><line x1="15" y1="15" x2="21" y2="21"/></svg>
+          <span>Match Columns</span>
+          <span id="nav-mapping-badge" class="nav-badge" hidden>0</span>
+        </button>
+        <button class="nav-item" data-view="health" type="button">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+          <span>Data Health</span>
+          <span id="nav-quarantine-badge" class="nav-badge nav-badge-warn" hidden>0</span>
+        </button>
+
+        <div class="nav-section">Analytics</div>
+        <button class="nav-item" data-view="sales" type="button">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>
+          <span>Sales & Products</span>
+        </button>
+        <button class="nav-item" data-view="history" type="button">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg>
+          <span>History & Audits</span>
+        </button>
+
+        <div class="nav-section">Decisions</div>
+        <button class="nav-item" data-view="stock" type="button">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="23 6 13.5 15.5 8.5 10.5 1 18"/><polyline points="17 6 23 6 23 12"/></svg>
+          <span>Stock & Forecast</span>
+        </button>
+        <button class="nav-item" data-view="ask" type="button">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+          <span>Ask Data</span>
+        </button>
+      </nav>
+
+      <div class="sidebar-footer">
+        <div class="workspace-card">
+          <div class="workspace-meta">
+            <div class="workspace-label">Workspace</div>
+            <div id="ws-tenant" class="workspace-tenant">tenant_demo</div>
+            <div id="ws-role" class="workspace-role">analyst · business_owner</div>
+          </div>
+          <button id="btn-open-auth" class="btn-ghost-dark" type="button">Switch</button>
+        </div>
+        <div class="auth-indicator">
+          <span class="dot dot-green"></span>
+          <span>Secure Session</span>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Main Area -->
+    <div class="main-area">
+      <header class="topbar">
+        <div class="topbar-left">
+          <button id="btn-menu" class="icon-btn mobile-only" type="button" aria-label="Menu">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
+          </button>
+          <div>
+            <h1 id="topbar-title" class="page-title">Overview</h1>
+            <p id="topbar-subtitle" class="page-subtitle">Key sales, stock, and data status</p>
+          </div>
+        </div>
+        <div class="topbar-right">
+          <span id="global-trust-pill" class="pill pill-neutral">—</span>
+          <button id="btn-refresh" class="btn btn-secondary" type="button">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
+            Refresh
+          </button>
+          <button id="btn-quick-upload" class="btn btn-primary" type="button">Upload File</button>
+        </div>
+      </header>
+
+      <main class="content">
+        <div id="toast-container" class="toast-container" aria-live="polite"></div>
+
+        <!-- VIEW 1: OVERVIEW -->
+        <section id="view-overview" class="view active">
+          <div class="kpi-grid">
+            <article class="kpi-card">
+              <div class="kpi-header">
+                <span>Net Sales</span>
+                <span class="kpi-tag" id="kpi-tax-tag" hidden></span>
+              </div>
+              <div id="kpi-net-sales" class="kpi-value">—</div>
+              <div class="kpi-foot" id="kpi-net-sales-note">Verified total</div>
+            </article>
+            <article class="kpi-card">
+              <div class="kpi-header">
+                <span>Units Sold</span>
+                <span class="kpi-tag" id="kpi-uom-tag" hidden></span>
+              </div>
+              <div id="kpi-net-units" class="kpi-value">—</div>
+              <div class="kpi-foot" id="kpi-units-breakdown">Sold minus returns</div>
+            </article>
+            <article class="kpi-card">
+              <div class="kpi-header">
+                <span>Avg Price</span>
+                <span class="kpi-tag">Weighted</span>
+              </div>
+              <div id="kpi-asp" class="kpi-value">—</div>
+              <div class="kpi-foot">Net Sales ÷ Units</div>
+            </article>
+            <article class="kpi-card">
+              <div class="kpi-header">
+                <span>In Stock</span>
+                <span class="kpi-tag">Inventory</span>
+              </div>
+              <div id="kpi-stock-avail" class="kpi-value">N/A</div>
+              <div class="kpi-foot" id="kpi-inv-note">No stock file</div>
+            </article>
+          </div>
+
+          <div id="overview-warnings" class="alert-stack"></div>
+
+          <div class="grid-2-1">
+            <article class="card">
+              <div class="card-header">
+                <div>
+                  <h2 class="card-title">Daily Sales</h2>
+                  <p class="card-desc">Net sales trend</p>
+                </div>
+                <button class="btn btn-link" data-jump="sales" type="button">Full report →</button>
+              </div>
+              <div id="overview-chart" class="chart-box"></div>
+            </article>
+
+            <article class="card">
+              <div class="card-header">
+                <div>
+                  <h2 class="card-title">Workflow</h2>
+                  <p class="card-desc">Upload to verified KPIs</p>
+                </div>
+              </div>
+              <div class="workflow-steps">
+                <button class="step-row" data-jump="upload" type="button">
+                  <span class="step-num">1</span>
+                  <div>
+                    <div class="step-title">Upload Files</div>
+                    <div class="step-desc">CSV or Excel export</div>
+                  </div>
+                </button>
+                <button class="step-row" data-jump="mappings" type="button">
+                  <span class="step-num">2</span>
+                  <div>
+                    <div class="step-title">Match Columns</div>
+                    <div class="step-desc">Review & confirm meanings</div>
+                  </div>
+                </button>
+                <button class="step-row" data-jump="health" type="button">
+                  <span class="step-num">3</span>
+                  <div>
+                    <div class="step-title">Data Health</div>
+                    <div class="step-desc">Check flagged rows</div>
+                  </div>
+                </button>
+                <button class="step-row" data-jump="ask" type="button">
+                  <span class="step-num">4</span>
+                  <div>
+                    <div class="step-title">Ask Data</div>
+                    <div class="step-desc">Verified answers only</div>
+                  </div>
+                </button>
+              </div>
+            </article>
+          </div>
+
+          <details class="card mt-4" style="padding:14px 18px">
+            <summary style="cursor:pointer;font-weight:600;color:#475569;font-size:13px">System Checks (Developer Diagnostics)</summary>
+            <div class="proof-strip" style="margin-top:12px;border:none;padding:0">
+              <div class="proof-item">
+                <div class="proof-label">UCI Retail</div>
+                <div class="proof-val">541,909 rows</div>
+              </div>
+              <div class="proof-item">
+                <div class="proof-label">FreshRetailNet-50K</div>
+                <div class="proof-val">4.85M rows</div>
+              </div>
+              <div class="proof-item">
+                <div class="proof-label">PostgreSQL 16</div>
+                <div class="proof-val text-ok">RLS Verified</div>
+              </div>
+              <div class="proof-item">
+                <div class="proof-label">Schema Benchmark</div>
+                <div class="proof-val">8v8 · 62 cols</div>
+              </div>
+              <div class="proof-item">
+                <div class="proof-label">Test Suite</div>
+                <div id="proof-test-count" class="proof-val text-ok">Checking…</div>
+              </div>
+            </div>
+          </details>
+        </section>
+
+        <!-- VIEW 2: UPLOAD FILES -->
+        <section id="view-upload" class="view">
+          <div class="grid-2-1">
+            <article class="card">
+              <div class="card-header">
+                <div>
+                  <h2 class="card-title">Upload Sales or Inventory File</h2>
+                  <p class="card-desc">CSV, XLSX, or XLS</p>
+                </div>
+                <button id="btn-load-demo-csv" class="btn btn-secondary" type="button">Try Sample CSV</button>
+              </div>
+
+              <div class="form-row-3">
+                <label class="field">
+                  <span>Store ID</span>
+                  <input id="inp-retailer" type="text" value="ret_01" />
+                </label>
+                <label class="field">
+                  <span>Source</span>
+                  <input id="inp-source" type="text" value="pos_csv" />
+                </label>
+                <label class="field">
+                  <span>Type</span>
+                  <select id="inp-grain">
+                    <option value="transaction">Receipts</option>
+                    <option value="daily">Daily Summary</option>
+                    <option value="inventory">Inventory Snapshot</option>
+                  </select>
+                </label>
+              </div>
+
+              <div id="drop-zone" class="drop-zone" tabindex="0" role="button" aria-label="Upload file">
+                <input id="file-input" type="file" accept=".csv,.xlsx,.xls" hidden />
+                <div class="drop-icon">
+                  <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+                </div>
+                <div class="drop-title">Drop CSV or Excel here</div>
+                <div class="drop-sub">or click to browse</div>
+              </div>
+
+              <div id="upload-result-box" class="mt-4" hidden></div>
+            </article>
+
+            <article class="card">
+              <div class="card-header">
+                <h2 class="card-title">Checks</h2>
+              </div>
+              <ul class="safeguard-list">
+                <li><strong>No duplicates:</strong> File hash + line fingerprint</li>
+                <li><strong>Schema drift:</strong> Flags renamed or new columns</li>
+                <li><strong>Ambiguity guard:</strong> Holds unclear totals & dates</li>
+                <li><strong>Totals match:</strong> Verified against saved rows</li>
+              </ul>
+            </article>
+          </div>
+        </section>
+
+        <!-- VIEW 3: MATCH COLUMNS -->
+        <section id="view-mappings" class="view">
+          <article class="card">
+            <div class="card-header">
+              <div>
+                <h2 class="card-title">Match Columns</h2>
+                <p id="mappings-subtitle" class="card-desc">Review suggested column matches before saving</p>
+              </div>
+              <div class="header-actions">
+                <span id="mapping-file-pill" class="pill pill-neutral" hidden>No file</span>
+              </div>
+            </div>
+
+            <div id="mappings-empty" class="empty-state">
+              <div class="empty-title">No file awaiting review</div>
+              <button class="btn btn-primary mt-3" data-jump="upload" type="button">Upload File</button>
+            </div>
+
+            <div id="mappings-workbench" hidden>
+              <div class="table-wrap">
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th>Your Column</th>
+                      <th>Status</th>
+                      <th>Details</th>
+                      <th>Matches To</th>
+                    </tr>
+                  </thead>
+                  <tbody id="mappings-tbody"></tbody>
+                </table>
+              </div>
+
+              <div class="approval-bar">
+                <div class="approval-controls">
+                  <label class="field" id="wrap-tax-mode">
+                    <span>Tax</span>
+                    <select id="sel-tax-mode">
+                      <option value="unknown">Select tax…</option>
+                      <option value="exclusive">Ex-Tax</option>
+                      <option value="inclusive">Incl. Tax</option>
+                    </select>
+                  </label>
+                  <label class="field" id="wrap-inv-timing" hidden>
+                    <span>Snapshot Timing</span>
+                    <select id="sel-inv-timing">
+                      <option value="closing">Closing</option>
+                      <option value="opening">Opening</option>
+                      <option value="intraday">Intraday</option>
+                    </select>
+                  </label>
+                  <label class="field" id="wrap-inv-location" hidden>
+                    <span>Location</span>
+                    <select id="sel-inv-location">
+                      <option value="store">Store</option>
+                      <option value="warehouse">Warehouse</option>
+                    </select>
+                  </label>
+                  <label class="field" id="wrap-inv-granularity" hidden>
+                    <span>Granularity</span>
+                    <select id="sel-inv-granularity">
+                      <option value="daily">Daily</option>
+                      <option value="hourly">Hourly</option>
+                      <option value="snapshot_only">Single Snapshot</option>
+                    </select>
+                  </label>
+                  <label class="field">
+                    <span>Unit</span>
+                    <select id="sel-uom">
+                      <option value="pcs">pcs</option>
+                      <option value="kg">kg</option>
+                      <option value="ltr">ltr</option>
+                    </select>
+                  </label>
+                </div>
+                <button id="btn-approve-load" class="btn btn-primary btn-lg" type="button">Approve & Load</button>
+              </div>
+
+              <div id="reconciliation-banner" class="mt-4" hidden></div>
+            </div>
+          </article>
+        </section>
+
+        <!-- VIEW 4: DATA HEALTH -->
+        <section id="view-health" class="view">
+          <div class="kpi-grid kpi-grid-3">
+            <article class="kpi-card">
+              <div class="kpi-header"><span>Issues</span></div>
+              <div id="health-q-count" class="kpi-value">0</div>
+              <div class="kpi-foot">Flagged rows</div>
+            </article>
+            <article class="kpi-card">
+              <div class="kpi-header"><span>Rule Types</span></div>
+              <div id="health-q-rules" class="kpi-value">0</div>
+              <div class="kpi-foot">Checks triggered</div>
+            </article>
+            <article class="kpi-card">
+              <div class="kpi-header"><span>Held Value</span></div>
+              <div id="health-q-value" class="kpi-value">0.00</div>
+              <div class="kpi-foot">Excluded until fixed</div>
+            </article>
+          </div>
+
+          <article class="card mt-4">
+            <div class="card-header">
+              <div>
+                <h2 class="card-title">Flagged Rows</h2>
+                <p class="card-desc">Held separately for review</p>
+              </div>
+              <div class="header-actions">
+                <input id="health-search" class="search-input" type="search" placeholder="Search…" />
+                <button id="btn-export-quarantine" class="btn btn-secondary" type="button">Export CSV</button>
+              </div>
+            </div>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Row #</th>
+                    <th>File</th>
+                    <th>Type</th>
+                    <th>Reason</th>
+                    <th>Status</th>
+                    <th class="num">Amount</th>
+                    <th>Action</th>
+                  </tr>
+                </thead>
+                <tbody id="health-tbody"></tbody>
+              </table>
+            </div>
+          </article>
+
+          <article class="card mt-4">
+            <div class="card-header">
+              <div>
+                <h2 class="card-title">Action Audit Log</h2>
+                <p class="card-desc">Every Review / Ignore / Resolve decision (ignored rows stay excluded from KPIs)</p>
+              </div>
+            </div>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Record</th>
+                    <th>Decision</th>
+                    <th>Transition</th>
+                    <th>Reason</th>
+                    <th>By</th>
+                    <th>When</th>
+                  </tr>
+                </thead>
+                <tbody id="health-actions-tbody"></tbody>
+              </table>
+            </div>
+          </article>
+        </section>
+
+        <!-- VIEW 5: SALES & PRODUCTS -->
+        <section id="view-sales" class="view">
+          <article class="card">
+            <div class="card-header">
+              <div>
+                <h2 class="card-title">Daily Sales</h2>
+                <p class="card-desc">Verified daily totals</p>
+              </div>
+            </div>
+            <div id="sales-chart" class="chart-box chart-box-lg"></div>
+          </article>
+
+          <article class="card mt-4">
+            <div class="card-header">
+              <div>
+                <h2 class="card-title">Top Products</h2>
+                <p class="card-desc">Ranked by net sales</p>
+              </div>
+            </div>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Product</th>
+                    <th>Category</th>
+                    <th class="num">Sold</th>
+                    <th class="num">Returned</th>
+                    <th class="num">Net Qty</th>
+                    <th class="num">Sales</th>
+                    <th class="num">Avg Price</th>
+                    <th style="width:130px">Share</th>
+                  </tr>
+                </thead>
+                <tbody id="products-tbody"></tbody>
+              </table>
+            </div>
+          </article>
+        </section>
+
+        <!-- VIEW 6: HISTORY & AUDITS -->
+        <section id="view-history" class="view">
+          <div class="tab-bar">
+            <button class="tab-btn active" data-tab="tab-lineage" type="button">Files</button>
+            <button class="tab-btn" data-tab="tab-schema-bench" type="button">Accuracy</button>
+            <button class="tab-btn" data-tab="tab-rls-proof" type="button">Security</button>
+          </div>
+
+          <div id="tab-lineage" class="tab-panel active">
+            <div class="lineage-flow">
+              <div class="flow-node"><strong>1. Uploaded</strong><span>Original file</span></div>
+              <div class="flow-arrow">→</div>
+              <div class="flow-node"><strong>2. Checked</strong><span>Matched & cleaned</span></div>
+              <div class="flow-arrow">→</div>
+              <div class="flow-node"><strong>3. Verified</strong><span>Saved totals</span></div>
+              <div class="flow-arrow">→</div>
+              <div class="flow-node"><strong>4. Reports</strong><span>KPIs & Q&A</span></div>
+            </div>
+            <article class="card mt-4">
+              <div class="card-header">
+                <h2 class="card-title">Column Lineage</h2>
+              </div>
+              <div class="table-wrap">
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th>File</th>
+                      <th>Your Column</th>
+                      <th>Saved As</th>
+                      <th>Used For</th>
+                      <th>Status</th>
+                    </tr>
+                  </thead>
+                  <tbody id="lineage-tbody"></tbody>
+                </table>
+              </div>
+            </article>
+          </div>
+
+          <div id="tab-schema-bench" class="tab-panel">
+            <article class="card">
+              <div class="card-header">
+                <div>
+                  <h2 class="card-title">Column Matching Accuracy</h2>
+                  <p class="card-desc">8v8 unseen schema families · 62 test columns</p>
+                </div>
+                <span class="pill pill-neutral">Offline proxy</span>
+              </div>
+              <div id="bench-chart" class="chart-box"></div>
+              <div class="table-wrap mt-4">
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th>Method</th>
+                      <th class="num">Match %</th>
+                      <th class="num">Safe %</th>
+                      <th class="num">Auto</th>
+                      <th class="num">Errors</th>
+                    </tr>
+                  </thead>
+                  <tbody id="bench-tbody"></tbody>
+                </table>
+              </div>
+            </article>
+          </div>
+
+          <div id="tab-rls-proof" class="tab-panel">
+            <article class="card">
+              <div class="card-header">
+                <div>
+                  <h2 class="card-title">Verification Evidence (Read From Reports)</h2>
+                  <p class="card-desc">Live status read from <code>docs/test_output.txt</code>, PostgreSQL & dbt reports</p>
+                </div>
+                <span id="security-overall-pill" class="pill pill-neutral">Checking…</span>
+              </div>
+              <div id="security-checks-grid" class="check-grid"></div>
+            </article>
+          </div>
+        </section>
+
+        <!-- VIEW 7: STOCK & FORECAST -->
+        <section id="view-stock" class="view">
+          <div class="grid-2">
+            <article class="card">
+              <div class="card-header">
+                <div>
+                  <h2 class="card-title">FreshRetailNet-50K</h2>
+                  <p class="card-desc">7-day forecast · 250 store-SKUs</p>
+                </div>
+                <span class="pill pill-ok">Real Data</span>
+              </div>
+              <div id="frn-chart" class="chart-box"></div>
+              <div class="table-wrap mt-4">
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th>Model</th>
+                      <th class="num">Error</th>
+                      <th class="num">Empty Days</th>
+                      <th class="num">Missed</th>
+                    </tr>
+                  </thead>
+                  <tbody id="frn-tbody"></tbody>
+                </table>
+              </div>
+            </article>
+
+            <article class="card">
+              <div class="card-header">
+                <div>
+                  <h2 class="card-title">Reorder Check</h2>
+                  <p class="card-desc">Refuses if inputs are missing</p>
+                </div>
+              </div>
+              <form id="form-replenish" class="replenish-form">
+                <div class="form-grid-2">
+                  <label class="field"><span>Product</span><input id="rep-sku" value="SKU_001" /></label>
+                  <label class="field"><span>Store</span><input id="rep-store" value="STORE_01" /></label>
+                  <label class="field"><span>On Hand *</span><input id="rep-soh" type="number" step="1" placeholder="Required" /></label>
+                  <label class="field"><span>Daily Sales</span><input id="rep-fcst" type="number" step="0.1" value="15" /></label>
+                  <label class="field"><span>Daily Variation</span><input id="rep-std" type="number" step="0.1" value="4" /></label>
+                  <label class="field"><span>Lead Days *</span><input id="rep-lt" type="number" step="1" placeholder="Required" /></label>
+                  <label class="field"><span>On Order</span><input id="rep-inb" type="number" step="1" value="0" /></label>
+                  <label class="field">
+                    <span>Order Status</span>
+                    <select id="rep-inb-status">
+                      <option value="">Unknown</option>
+                      <option value="none">None</option>
+                      <option value="ordered">Ordered</option>
+                      <option value="confirmed">Confirmed</option>
+                      <option value="received">Received</option>
+                    </select>
+                  </label>
+                </div>
+                <button class="btn btn-primary mt-3" type="submit">Calculate Reorder</button>
+              </form>
+              <div id="rep-result" class="mt-4" hidden></div>
+            </article>
+          </div>
+
+          <article class="card mt-4">
+            <div class="card-header">
+              <div>
+                <h2 class="card-title">Cost Scenarios</h2>
+                <p class="card-desc">Shortage vs. holding cost trade-offs</p>
+              </div>
+              <span class="pill pill-warn">Sample</span>
+            </div>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Scenario</th>
+                    <th>Best</th>
+                    <th class="num">Simple</th>
+                    <th class="num">ML</th>
+                    <th class="num">Stock-Aware</th>
+                    <th class="num">Simple Missed</th>
+                    <th class="num">Aware Missed</th>
+                  </tr>
+                </thead>
+                <tbody id="sens-tbody"></tbody>
+              </table>
+            </div>
+          </article>
+        </section>
+
+        <!-- VIEW 8: ASK DATA -->
+        <section id="view-ask" class="view">
+          <article class="card">
+            <div class="card-header">
+              <div>
+                <h2 class="card-title">Ask Data</h2>
+                <p class="card-desc">Approved metrics only</p>
+              </div>
+            </div>
+            <div class="chip-row">
+              <button class="chip" data-q="What are total sales and revenue?" type="button">Total sales</button>
+              <button class="chip" data-q="Which products are selling the most?" type="button">Top products</button>
+              <button class="chip" data-q="What is our average selling price?" type="button">Avg price</button>
+              <button class="chip" data-q="Is the data reconciled and reliable?" type="button">Data status</button>
+              <button class="chip chip-refuse" data-q="What is our stockout rate?" type="button">Out of stock?</button>
+              <button class="chip chip-refuse" data-q="What is our profit margin?" type="button">Profit margin?</button>
+            </div>
+            <p class="step-desc" style="margin:-4px 0 10px">Dashed questions require extra data (stock snapshot or cost price).</p>
+            <form id="form-qa" class="qa-input-row">
+              <input id="inp-qa" type="text" placeholder="Ask a question…" />
+              <button class="btn btn-primary" type="submit">Ask</button>
+            </form>
+            <div id="qa-thread" class="qa-thread"></div>
+          </article>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <!-- Workspace Modal -->
+  <dialog id="auth-dialog" class="modal">
+    <form id="form-auth" method="dialog" class="modal-body">
+      <div class="modal-header">
+        <h2>Switch Workspace</h2>
+        <button id="btn-close-auth" class="icon-btn" type="button" aria-label="Close">✕</button>
+      </div>
+      <p class="card-desc">Local demo session switcher — backend verifies identity & role from signed Bearer token.</p>
+      <label class="field mt-3"><span>Store ID</span><input id="auth-tenant" value="tenant_demo" required /></label>
+      <label class="field mt-3"><span>User</span><input id="auth-user" value="business_owner" required /></label>
+      <label class="field mt-3">
+        <span>Role</span>
+        <select id="auth-role">
+          <option value="analyst">Editor</option>
+          <option value="admin">Admin</option>
+          <option value="viewer">Viewer</option>
+        </select>
+      </label>
+      <div class="modal-actions">
+        <button id="btn-cancel-auth" class="btn btn-secondary" type="button">Cancel</button>
+        <button class="btn btn-primary" type="submit">Switch</button>
+      </div>
+    </form>
+  </dialog>
+
+  <script src="/static/app.js?v=20261227c"></script>
+</body>
+</html>

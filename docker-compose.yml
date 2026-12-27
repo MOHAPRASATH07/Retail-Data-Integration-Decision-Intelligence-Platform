@@ -1,0 +1,17 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: retail_pg
+    environment:
+      POSTGRES_DB: retail_dw
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${PGPASSWORD:-postgres}
+    ports:
+      - "5433:5432"
+    volumes:
+      - ./src/warehouse/postgres_rls.sql:/docker-entrypoint-initdb.d/01_schema_rls.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d retail_dw"]
+      interval: 5s
+      timeout: 5s
+      retries: 10

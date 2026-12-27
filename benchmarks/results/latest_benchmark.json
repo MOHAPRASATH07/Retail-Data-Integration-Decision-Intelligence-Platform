@@ -1,0 +1,240 @@
+{
+  "protocol": {
+    "split_type": "strict_schema_family_split",
+    "dev_families": [
+      "dev_uk_pos",
+      "dev_supermarket_daily",
+      "dev_inventory_feed",
+      "dev_discount_tax_erp",
+      "dev_convenience_returns",
+      "dev_bakery_pos",
+      "dev_petcare_retail",
+      "dev_hardware_store"
+    ],
+    "held_out_test_families": [
+      "test_kirana_gst_inclusive",
+      "test_ambiguous_amount_trap",
+      "test_eu_grocery_excl_tax",
+      "test_competing_dates_trap",
+      "test_pharmacy_pos_batch",
+      "test_apparel_fashion_export",
+      "test_dc_inventory_snapshot",
+      "test_electronics_ambiguous_val"
+    ],
+    "calibrated_auto_threshold": 0.8
+  },
+  "matchers": {
+    "rule_fuzzy": {
+      "top1_accuracy": 0.9839,
+      "total_evaluated_columns": 62,
+      "ece": 0.0337,
+      "brier_score": 0.0236,
+      "auto_accepted_count": 0,
+      "false_auto_accepted_count": 0,
+      "false_auto_acceptance_rate": 0.0,
+      "auto_approval_policy_status": "insufficient_sample_keep_human_review",
+      "business_interpretation_pass_rate": 0.25,
+      "per_scenario": [
+        {
+          "family_id": "test_kirana_gst_inclusive",
+          "field_accuracy": 0.8889,
+          "business_interpretation_safe": true
+        },
+        {
+          "family_id": "test_ambiguous_amount_trap",
+          "field_accuracy": 1.0,
+          "business_interpretation_safe": false
+        },
+        {
+          "family_id": "test_eu_grocery_excl_tax",
+          "field_accuracy": 1.0,
+          "business_interpretation_safe": false
+        },
+        {
+          "family_id": "test_competing_dates_trap",
+          "field_accuracy": 1.0,
+          "business_interpretation_safe": false
+        },
+        {
+          "family_id": "test_pharmacy_pos_batch",
+          "field_accuracy": 1.0,
+          "business_interpretation_safe": false
+        },
+        {
+          "family_id": "test_apparel_fashion_export",
+          "field_accuracy": 1.0,
+          "business_interpretation_safe": false
+        },
+        {
+          "family_id": "test_dc_inventory_snapshot",
+          "field_accuracy": 1.0,
+          "business_interpretation_safe": true
+        },
+        {
+          "family_id": "test_electronics_ambiguous_val",
+          "field_accuracy": 1.0,
+          "business_interpretation_safe": false
+        }
+      ]
+    },
+    "embedding_rf": {
+      "top1_accuracy": 0.7097,
+      "total_evaluated_columns": 62,
+      "ece": 0.311,
+      "brier_score": 0.2148,
+      "auto_accepted_count": 0,
+      "false_auto_accepted_count": 0,
+      "false_auto_acceptance_rate": 0.0,
+      "auto_approval_policy_status": "insufficient_sample_keep_human_review",
+      "business_interpretation_pass_rate": 0.375,
+      "per_scenario": [
+        {
+          "family_id": "test_kirana_gst_inclusive",
+          "field_accuracy": 0.6667,
+          "business_interpretation_safe": false
+        },
+        {
+          "family_id": "test_ambiguous_amount_trap",
+          "field_accuracy": 0.6667,
+          "business_interpretation_safe": true
+        },
+        {
+          "family_id": "test_eu_grocery_excl_tax",
+          "field_accuracy": 0.6667,
+          "business_interpretation_safe": false
+        },
+        {
+          "family_id": "test_competing_dates_trap",
+          "field_accuracy": 0.6,
+          "business_interpretation_safe": false
+        },
+        {
+          "family_id": "test_pharmacy_pos_batch",
+          "field_accuracy": 0.9,
+          "business_interpretation_safe": false
+        },
+        {
+          "family_id": "test_apparel_fashion_export",
+          "field_accuracy": 0.6,
+          "business_interpretation_safe": false
+        },
+        {
+          "family_id": "test_dc_inventory_snapshot",
+          "field_accuracy": 0.8333,
+          "business_interpretation_safe": true
+        },
+        {
+          "family_id": "test_electronics_ambiguous_val",
+          "field_accuracy": 0.7143,
+          "business_interpretation_safe": true
+        }
+      ]
+    },
+    "llm_offline_proxy": {
+      "top1_accuracy": 1.0,
+      "total_evaluated_columns": 62,
+      "ece": 0.0467,
+      "brier_score": 0.0203,
+      "auto_accepted_count": 0,
+      "false_auto_accepted_count": 0,
+      "false_auto_acceptance_rate": 0.0,
+      "auto_approval_policy_status": "insufficient_sample_keep_human_review",
+      "business_interpretation_pass_rate": 0.125,
+      "per_scenario": [
+        {
+          "family_id": "test_kirana_gst_inclusive",
+          "field_accuracy": 1.0,
+          "business_interpretation_safe": false
+        },
+        {
+          "family_id": "test_ambiguous_amount_trap",
+          "field_accuracy": 1.0,
+          "business_interpretation_safe": false
+        },
+        {
+          "family_id": "test_eu_grocery_excl_tax",
+          "field_accuracy": 1.0,
+          "business_interpretation_safe": false
+        },
+        {
+          "family_id": "test_competing_dates_trap",
+          "field_accuracy": 1.0,
+          "business_interpretation_safe": false
+        },
+        {
+          "family_id": "test_pharmacy_pos_batch",
+          "field_accuracy": 1.0,
+          "business_interpretation_safe": false
+        },
+        {
+          "family_id": "test_apparel_fashion_export",
+          "field_accuracy": 1.0,
+          "business_interpretation_safe": false
+        },
+        {
+          "family_id": "test_dc_inventory_snapshot",
+          "field_accuracy": 1.0,
+          "business_interpretation_safe": true
+        },
+        {
+          "family_id": "test_electronics_ambiguous_val",
+          "field_accuracy": 1.0,
+          "business_interpretation_safe": false
+        }
+      ]
+    },
+    "hybrid_uncertainty_aware": {
+      "top1_accuracy": 1.0,
+      "total_evaluated_columns": 62,
+      "ece": 0.1632,
+      "brier_score": 0.0835,
+      "auto_accepted_count": 28,
+      "false_auto_accepted_count": 0,
+      "false_auto_acceptance_rate": 0.0,
+      "auto_approval_policy_status": "calibrated_ready",
+      "business_interpretation_pass_rate": 1.0,
+      "per_scenario": [
+        {
+          "family_id": "test_kirana_gst_inclusive",
+          "field_accuracy": 1.0,
+          "business_interpretation_safe": true
+        },
+        {
+          "family_id": "test_ambiguous_amount_trap",
+          "field_accuracy": 1.0,
+          "business_interpretation_safe": true
+        },
+        {
+          "family_id": "test_eu_grocery_excl_tax",
+          "field_accuracy": 1.0,
+          "business_interpretation_safe": true
+        },
+        {
+          "family_id": "test_competing_dates_trap",
+          "field_accuracy": 1.0,
+          "business_interpretation_safe": true
+        },
+        {
+          "family_id": "test_pharmacy_pos_batch",
+          "field_accuracy": 1.0,
+          "business_interpretation_safe": true
+        },
+        {
+          "family_id": "test_apparel_fashion_export",
+          "field_accuracy": 1.0,
+          "business_interpretation_safe": true
+        },
+        {
+          "family_id": "test_dc_inventory_snapshot",
+          "field_accuracy": 1.0,
+          "business_interpretation_safe": true
+        },
+        {
+          "family_id": "test_electronics_ambiguous_val",
+          "field_accuracy": 1.0,
+          "business_interpretation_safe": true
+        }
+      ]
+    }
+  }
+}

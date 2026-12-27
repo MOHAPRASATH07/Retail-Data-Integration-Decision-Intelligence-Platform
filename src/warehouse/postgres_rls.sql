@@ -1,0 +1,219 @@
+-- PostgreSQL Canonical Retail Warehouse DDL with Row-Level Security (RLS)
+-- Implements PRD v2: separated retailer/source entities, separated sales fact grains,
+-- operational inventory metadata, two-level idempotency, quarantine, and lineage.
+
+CREATE SCHEMA IF NOT EXISTS retail_gold;
+
+-- 1. Conformed Dimensions
+CREATE TABLE IF NOT EXISTS retail_gold.dim_retailer (
+    retailer_id           TEXT PRIMARY KEY,
+    tenant_id             TEXT NOT NULL,
+    retailer_name         TEXT NOT NULL,
+    currency              TEXT NOT NULL DEFAULT 'INR',
+    default_return_policy TEXT NOT NULL DEFAULT 'deduct_returns',
+    created_at            TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS retail_gold.dim_source_system (
+    source_id                TEXT PRIMARY KEY,
+    tenant_id                TEXT NOT NULL,
+    retailer_id              TEXT NOT NULL REFERENCES retail_gold.dim_retailer(retailer_id),
+    source_name              TEXT NOT NULL,
+    feed_type                TEXT NOT NULL CHECK (feed_type IN ('sales', 'inventory', 'product_master')),
+    grain_type               TEXT NOT NULL CHECK (grain_type IN ('transaction', 'daily', 'snapshot')),
+    default_tax_mode         TEXT NOT NULL CHECK (default_tax_mode IN ('inclusive', 'exclusive', 'unknown')),
+    active_schema_version_id TEXT
+);
+
+CREATE TABLE IF NOT EXISTS retail_gold.dim_product (
+    product_sk      TEXT PRIMARY KEY,
+    tenant_id       TEXT NOT NULL,
+    canonical_sku   TEXT NOT NULL,
+    product_name    TEXT,
+    category        TEXT,
+    subcategory     TEXT,
+    unit_of_measure TEXT NOT NULL DEFAULT 'pcs',
+    shelf_life_days INTEGER,
+    lead_time_days  INTEGER,
+    UNIQUE (tenant_id, canonical_sku)
+);
+
+CREATE TABLE IF NOT EXISTS retail_gold.dim_store (
+    store_sk    TEXT PRIMARY KEY,
+    tenant_id   TEXT NOT NULL,
+    retailer_id TEXT NOT NULL REFERENCES retail_gold.dim_retailer(retailer_id),
+    store_code  TEXT NOT NULL,
+    store_name  TEXT,
+    city        TEXT,
+    region      TEXT,
+    channel     TEXT,
+    UNIQUE (tenant_id, retailer_id, store_code)
+);
+
+CREATE TABLE IF NOT EXISTS retail_gold.dim_date (
+    date_sk      INTEGER PRIMARY KEY, -- YYYYMMDD
+    full_date    DATE NOT NULL UNIQUE,
+    iso_week     INTEGER NOT NULL,
+    month_num    INTEGER NOT NULL,
+    quarter_num  INTEGER NOT NULL,
+    year_num     INTEGER NOT NULL,
+    is_weekend   BOOLEAN NOT NULL
+);
+
+-- 2. Metadata, Bronze, Drift, Quarantine & Lineage
+CREATE TABLE IF NOT EXISTS retail_gold.meta_uploads (
+    upload_id         TEXT PRIMARY KEY,
+    tenant_id         TEXT NOT NULL,
+    source_id         TEXT NOT NULL REFERENCES retail_gold.dim_source_system(source_id),
+    file_name         TEXT NOT NULL,
+    file_sha256       TEXT NOT NULL,
+    schema_version_id TEXT NOT NULL,
+    raw_row_count     INTEGER NOT NULL,
+    status            TEXT NOT NULL,
+    uploaded_at       TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    UNIQUE (tenant_id, source_id, file_sha256)
+);
+
+CREATE TABLE IF NOT EXISTS retail_gold.meta_schema_versions (
+    schema_version_id TEXT PRIMARY KEY,
+    tenant_id         TEXT NOT NULL,
+    source_id         TEXT NOT NULL,
+    columns_json      JSONB NOT NULL,
+    drift_summary     JSONB,
+    created_at        TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS retail_gold.meta_mapping_decisions (
+    mapping_version_id TEXT PRIMARY KEY,
+    tenant_id          TEXT NOT NULL,
+    source_id          TEXT NOT NULL,
+    schema_version_id  TEXT NOT NULL,
+    approved_by        TEXT NOT NULL,
+    tax_mode           TEXT NOT NULL,
+    unit_of_measure    TEXT NOT NULL,
+    mappings_json      JSONB NOT NULL,
+    approved_at        TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS retail_gold.silver_quarantine (
+    quarantine_id TEXT PRIMARY KEY,
+    tenant_id     TEXT NOT NULL,
+    upload_id     TEXT NOT NULL,
+    row_number    INTEGER NOT NULL,
+    rule_id       TEXT NOT NULL,
+    reason        TEXT NOT NULL,
+    raw_payload   JSONB NOT NULL,
+    quarantined_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS retail_gold.meta_reconciliation_runs (
+    run_id               TEXT PRIMARY KEY,
+    tenant_id            TEXT NOT NULL,
+    upload_id            TEXT NOT NULL,
+    bronze_rows          INTEGER NOT NULL,
+    silver_valid_rows    INTEGER NOT NULL,
+    quarantined_rows     INTEGER NOT NULL,
+    source_net_total     NUMERIC(18, 4) NOT NULL,
+    warehouse_net_total  NUMERIC(18, 4) NOT NULL,
+    quarantine_net_total NUMERIC(18, 4) NOT NULL,
+    passed               BOOLEAN NOT NULL,
+    checked_at           TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS retail_gold.meta_transformation_lineage (
+    lineage_id         TEXT PRIMARY KEY,
+    tenant_id          TEXT NOT NULL,
+    upload_id          TEXT NOT NULL,
+    mapping_version_id TEXT NOT NULL,
+    source_column      TEXT NOT NULL,
+    target_table       TEXT NOT NULL,
+    target_column      TEXT NOT NULL,
+    metric_name        TEXT,
+    transformation_sql TEXT NOT NULL,
+    recorded_at        TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- 3. Separated Sales Fact Grains (Never Mix Silently)
+CREATE TABLE IF NOT EXISTS retail_gold.fact_sales_txn (
+    sale_sk            TEXT PRIMARY KEY,
+    tenant_id          TEXT NOT NULL,
+    retailer_id        TEXT NOT NULL,
+    source_id          TEXT NOT NULL,
+    source_txn_id      TEXT NOT NULL,
+    line_fingerprint   TEXT NOT NULL,
+    store_sk           TEXT NOT NULL REFERENCES retail_gold.dim_store(store_sk),
+    product_sk         TEXT NOT NULL REFERENCES retail_gold.dim_product(product_sk),
+    date_sk            INTEGER NOT NULL REFERENCES retail_gold.dim_date(date_sk),
+    units_sold         NUMERIC(18, 4) NOT NULL,
+    units_returned     NUMERIC(18, 4) NOT NULL DEFAULT 0,
+    gross_sales_amt    NUMERIC(18, 4),
+    discount_amt       NUMERIC(18, 4) NOT NULL DEFAULT 0,
+    tax_amt            NUMERIC(18, 4) NOT NULL DEFAULT 0,
+    tax_mode           TEXT NOT NULL CHECK (tax_mode IN ('inclusive', 'exclusive')),
+    net_sales_amt      NUMERIC(18, 4) NOT NULL,
+    unit_of_measure    TEXT NOT NULL,
+    upload_id          TEXT NOT NULL,
+    mapping_version_id TEXT NOT NULL,
+    UNIQUE (tenant_id, source_id, source_txn_id, line_fingerprint)
+);
+
+CREATE TABLE IF NOT EXISTS retail_gold.fact_sales_daily (
+    daily_sk           TEXT PRIMARY KEY,
+    tenant_id          TEXT NOT NULL,
+    retailer_id        TEXT NOT NULL,
+    source_id          TEXT NOT NULL,
+    store_sk           TEXT NOT NULL REFERENCES retail_gold.dim_store(store_sk),
+    product_sk         TEXT NOT NULL REFERENCES retail_gold.dim_product(product_sk),
+    date_sk            INTEGER NOT NULL REFERENCES retail_gold.dim_date(date_sk),
+    units_sold         NUMERIC(18, 4) NOT NULL,
+    units_returned     NUMERIC(18, 4) NOT NULL DEFAULT 0,
+    net_sales_amt      NUMERIC(18, 4) NOT NULL,
+    unit_of_measure    TEXT NOT NULL,
+    tax_mode           TEXT NOT NULL CHECK (tax_mode IN ('inclusive', 'exclusive')),
+    source_grain       TEXT NOT NULL CHECK (source_grain IN ('aggregated_from_txn', 'daily_summary')),
+    upload_id          TEXT NOT NULL,
+    UNIQUE (tenant_id, source_id, store_sk, product_sk, date_sk)
+);
+
+-- 4. Operational Inventory Observations
+CREATE TABLE IF NOT EXISTS retail_gold.fact_inventory_obs (
+    inv_sk           TEXT PRIMARY KEY,
+    tenant_id        TEXT NOT NULL,
+    retailer_id      TEXT NOT NULL,
+    source_id        TEXT NOT NULL,
+    store_sk         TEXT NOT NULL REFERENCES retail_gold.dim_store(store_sk),
+    product_sk       TEXT NOT NULL REFERENCES retail_gold.dim_product(product_sk),
+    snapshot_ts      TIMESTAMPTZ NOT NULL,
+    reporting_date   DATE NOT NULL,
+    snapshot_timing  TEXT NOT NULL CHECK (snapshot_timing IN ('opening', 'closing', 'intraday')),
+    location_level   TEXT NOT NULL CHECK (location_level IN ('store', 'warehouse')),
+    stock_on_hand    NUMERIC(18, 4) NOT NULL,
+    inbound_qty      NUMERIC(18, 4) NOT NULL DEFAULT 0,
+    inbound_status   TEXT CHECK (inbound_status IN ('ordered', 'confirmed', 'received', 'none')),
+    time_granularity TEXT NOT NULL CHECK (time_granularity IN ('hourly', 'daily', 'snapshot_only')),
+    is_stockout      BOOLEAN,
+    stockout_hours   NUMERIC(6, 2),
+    upload_id        TEXT NOT NULL
+);
+
+-- 5. Row-Level Security (RLS) Tenant Isolation
+DO $$
+DECLARE
+    tbl TEXT;
+BEGIN
+    FOREACH tbl IN ARRAY ARRAY[
+        'dim_retailer', 'dim_source_system', 'dim_product', 'dim_store',
+        'meta_uploads', 'meta_schema_versions', 'meta_mapping_decisions',
+        'silver_quarantine', 'meta_reconciliation_runs', 'meta_transformation_lineage',
+        'fact_sales_txn', 'fact_sales_daily', 'fact_inventory_obs'
+    ]
+    LOOP
+        EXECUTE format('ALTER TABLE retail_gold.%I ENABLE ROW LEVEL SECURITY;', tbl);
+        EXECUTE format('ALTER TABLE retail_gold.%I FORCE ROW LEVEL SECURITY;', tbl);
+        EXECUTE format('DROP POLICY IF EXISTS tenant_isolation ON retail_gold.%I;', tbl);
+        EXECUTE format(
+            'CREATE POLICY tenant_isolation ON retail_gold.%I USING (tenant_id = current_setting(''app.current_tenant_id'', true)) WITH CHECK (tenant_id = current_setting(''app.current_tenant_id'', true));',
+            tbl
+        );
+    END LOOP;
+END $$;

@@ -1,0 +1,109 @@
+{
+  "evaluation_protocol": "fixed_origin_multi_step_no_test_lag_leakage",
+  "cutoff_date": "2026-03-18",
+  "horizon_days": 14,
+  "test_rows": 504,
+  "evaluation_target": "true_demand",
+  "best_model_by_mae": "stockout_aware_two_stage",
+  "best_model_by_decision_cost": "naive_last",
+  "models": [
+    {
+      "model_name": "naive_last",
+      "horizon_days": 14,
+      "mae": 8.9246,
+      "rmse": 12.2801,
+      "wape": 0.3982,
+      "bias": -6.4127,
+      "stockout_slice_mae": 8.9712,
+      "stockout_slice_bias": -6.7019,
+      "worst_sku_mae": 18.0,
+      "sim_lost_sales_units": 476.0,
+      "sim_ending_holding_units": 25927.0,
+      "sim_stockout_days": 41,
+      "sim_total_cost": 14867.5
+    },
+    {
+      "model_name": "seasonal_naive_7d",
+      "horizon_days": 14,
+      "mae": 8.2222,
+      "rmse": 10.9713,
+      "wape": 0.3669,
+      "bias": -3.5952,
+      "stockout_slice_mae": 8.25,
+      "stockout_slice_bias": -2.6538,
+      "worst_sku_mae": 10.8095,
+      "sim_lost_sales_units": 61.0,
+      "sim_ending_holding_units": 31643.0,
+      "sim_stockout_days": 8,
+      "sim_total_cost": 16065.5
+    },
+    {
+      "model_name": "xgboost_observed_censored",
+      "horizon_days": 14,
+      "mae": 5.5493,
+      "rmse": 7.2569,
+      "wape": 0.2476,
+      "bias": -3.6796,
+      "stockout_slice_mae": 4.8642,
+      "stockout_slice_bias": -3.1885,
+      "worst_sku_mae": 7.5327,
+      "sim_lost_sales_units": 0.0,
+      "sim_ending_holding_units": 30990.0,
+      "sim_stockout_days": 1,
+      "sim_total_cost": 15495.0
+    },
+    {
+      "model_name": "stockout_aware_two_stage",
+      "horizon_days": 14,
+      "mae": 4.1963,
+      "rmse": 5.26,
+      "wape": 0.1872,
+      "bias": -0.1267,
+      "stockout_slice_mae": 4.0559,
+      "stockout_slice_bias": 0.1811,
+      "worst_sku_mae": 4.9136,
+      "sim_lost_sales_units": 0.0,
+      "sim_ending_holding_units": 37286.0,
+      "sim_stockout_days": 2,
+      "sim_total_cost": 18643.0
+    }
+  ],
+  "cost_sensitivity": [
+    {
+      "regime": "Balanced (lost=4, hold=0.5, LT=2d)",
+      "winner_by_cost": "naive_last",
+      "naive_cost": 14867.5,
+      "xgb_obs_cost": 15495.0,
+      "two_stage_cost": 18643.0,
+      "naive_lost_units": 476.0,
+      "two_stage_lost_units": 0.0
+    },
+    {
+      "regime": "High Shortage Penalty (lost=10, hold=0.25, LT=2d)",
+      "winner_by_cost": "xgboost_observed_censored",
+      "naive_cost": 11241.75,
+      "xgb_obs_cost": 7747.5,
+      "two_stage_cost": 9321.5,
+      "naive_lost_units": 476.0,
+      "two_stage_lost_units": 0.0
+    },
+    {
+      "regime": "Long Lead Time (lost=8, hold=0.5, LT=4d)",
+      "winner_by_cost": "xgboost_observed_censored",
+      "naive_cost": 21042.0,
+      "xgb_obs_cost": 17322.0,
+      "two_stage_cost": 21491.5,
+      "naive_lost_units": 976.0,
+      "two_stage_lost_units": 173.0
+    },
+    {
+      "regime": "High Holding Cost (lost=2, hold=0.8, LT=2d)",
+      "winner_by_cost": "naive_last",
+      "naive_cost": 21693.6,
+      "xgb_obs_cost": 24792.0,
+      "two_stage_cost": 29828.8,
+      "naive_lost_units": 476.0,
+      "two_stage_lost_units": 0.0
+    }
+  ]
+}

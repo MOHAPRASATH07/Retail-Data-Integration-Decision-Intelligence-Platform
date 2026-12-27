@@ -1,0 +1,12 @@
+retail_data_platform:
+  target: postgres_local
+  outputs:
+    postgres_local:
+      type: postgres
+      host: "{{ env_var('PGHOST', '127.0.0.1') }}"
+      user: "{{ env_var('PGUSER', 'postgres') }}"
+      password: "{{ env_var('PGPASSWORD', 'postgres') }}"
+      port: "{{ env_var('PGPORT', '5433') | int }}"
+      dbname: "{{ env_var('PGDATABASE', 'retail_dw') }}"
+      schema: retail_gold
+      threads: 4

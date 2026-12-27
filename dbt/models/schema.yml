@@ -1,0 +1,57 @@
+version: 2
+
+sources:
+  - name: retail_gold
+    database: "{{ env_var('PGDATABASE', 'retail_dw') }}"
+    schema: retail_gold
+    description: "Governed Gold retail warehouse tables populated by Silver -> Gold ingestion."
+    tables:
+      - name: fact_sales_txn
+        description: "Transaction line-item sales grain."
+        columns:
+          - name: sale_sk
+            tests: [unique, not_null]
+          - name: tenant_id
+            tests: [not_null]
+          - name: tax_mode
+            tests:
+              - accepted_values:
+                  arguments:
+                    values: ['inclusive', 'exclusive']
+      - name: fact_sales_daily
+        description: "Daily store-SKU-source sales grain (explicitly tagged aggregated_from_txn vs daily_summary)."
+        columns:
+          - name: daily_sk
+            tests: [unique, not_null]
+          - name: source_grain
+            tests:
+              - accepted_values:
+                  arguments:
+                    values: ['aggregated_from_txn', 'daily_summary']
+      - name: fact_inventory_obs
+        description: "Operational inventory snapshots with timing and location-level metadata."
+      - name: dim_product
+      - name: dim_store
+      - name: dim_retailer
+      - name: dim_source_system
+      - name: meta_reconciliation_runs
+      - name: silver_quarantine
+
+models:
+  - name: fact_sales_daily_mart
+    description: "Conformed daily sales mart aggregated strictly from transaction-level fact_sales_txn."
+    columns:
+      - name: daily_sk
+        tests: [unique, not_null]
+      - name: tenant_id
+        tests: [not_null]
+      - name: tax_mode
+        tests:
+          - accepted_values:
+              arguments:
+                values: ['inclusive', 'exclusive']
+  - name: kpi_summary
+    description: "Governed semantic KPI view enforcing net-units ASP and preventing mixed-grain double counting."
+    columns:
+      - name: tenant_id
+        tests: [not_null]

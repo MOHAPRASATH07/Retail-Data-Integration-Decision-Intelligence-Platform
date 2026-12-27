@@ -1,0 +1,33 @@
+// Governed Power BI DAX Measures — 1:1 with docs/kpi_dictionary.md & Gold SQL
+
+Net Sales :=
+SUM ( fact_sales_daily[net_sales_amt] )
+
+Gross Units Sold :=
+SUM ( fact_sales_daily[units_sold] )
+
+Units Returned :=
+SUM ( fact_sales_daily[units_returned] )
+
+Net Units Sold :=
+[Gross Units Sold] - [Units Returned]
+
+// Ratio of sums ONLY under deduct_returns policy — never average daily ASP
+Average Selling Price :=
+DIVIDE ( [Net Sales], [Net Units Sold], BLANK() )
+
+// Inventory guard — returns BLANK() / N/A instead of misleading 0% when no inventory rows exist
+Stockout Rate :=
+VAR TotalObs = COUNTROWS ( FILTER ( fact_inventory_obs, NOT ISBLANK ( fact_inventory_obs[is_stockout] ) ) )
+VAR OosObs   = COUNTROWS ( FILTER ( fact_inventory_obs, fact_inventory_obs[is_stockout] = TRUE() ) )
+RETURN
+IF ( TotalObs = 0, BLANK(), DIVIDE ( OosObs, TotalObs ) )
+
+Stock Availability :=
+IF ( ISBLANK ( [Stockout Rate] ), BLANK(), 1 - [Stockout Rate] )
+
+Reconciliation Status :=
+VAR FailedRuns = COUNTROWS ( FILTER ( meta_reconciliation_runs, meta_reconciliation_runs[passed] = FALSE() ) )
+VAR TotalRuns  = COUNTROWS ( meta_reconciliation_runs )
+RETURN
+IF ( TotalRuns = 0, "NO RUNS", IF ( FailedRuns = 0, "VERIFIED", "UNRELIABLE" ) )

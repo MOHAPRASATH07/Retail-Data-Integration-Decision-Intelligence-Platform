@@ -1,0 +1,71 @@
+{
+  "evaluation_protocol": "fixed_origin_multi_step_no_test_lag_leakage",
+  "cutoff_date": "2024-06-26",
+  "horizon_days": 7,
+  "test_rows": 1750,
+  "evaluation_target": "observed_sales",
+  "best_model_by_mae": "xgboost_observed_censored",
+  "best_model_by_decision_cost": "xgboost_observed_censored",
+  "models": [
+    {
+      "model_name": "naive_last",
+      "horizon_days": 7,
+      "mae": 0.5433,
+      "rmse": 0.9752,
+      "wape": 0.4148,
+      "bias": 0.0841,
+      "stockout_slice_mae": 0.5417,
+      "stockout_slice_bias": 0.1054,
+      "worst_sku_mae": 4.6143,
+      "sim_lost_sales_units": 32.38,
+      "sim_ending_holding_units": 8434.98,
+      "sim_stockout_days": 77,
+      "sim_total_cost": 4347.01
+    },
+    {
+      "model_name": "seasonal_naive_7d",
+      "horizon_days": 7,
+      "mae": 0.5046,
+      "rmse": 0.8312,
+      "wape": 0.3852,
+      "bias": -0.0012,
+      "stockout_slice_mae": 0.5013,
+      "stockout_slice_bias": 0.03,
+      "worst_sku_mae": 2.6571,
+      "sim_lost_sales_units": 19.58,
+      "sim_ending_holding_units": 7633.48,
+      "sim_stockout_days": 56,
+      "sim_total_cost": 3895.06
+    },
+    {
+      "model_name": "xgboost_observed_censored",
+      "horizon_days": 7,
+      "mae": 0.4258,
+      "rmse": 0.7219,
+      "wape": 0.3251,
+      "bias": -0.034,
+      "stockout_slice_mae": 0.416,
+      "stockout_slice_bias": 0.0252,
+      "worst_sku_mae": 2.3009,
+      "sim_lost_sales_units": 17.08,
+      "sim_ending_holding_units": 7211.18,
+      "sim_stockout_days": 51,
+      "sim_total_cost": 3673.91
+    },
+    {
+      "model_name": "stockout_aware_two_stage",
+      "horizon_days": 7,
+      "mae": 0.4396,
+      "rmse": 0.7061,
+      "wape": 0.3356,
+      "bias": 0.1237,
+      "stockout_slice_mae": 0.4764,
+      "stockout_slice_bias": 0.2011,
+      "worst_sku_mae": 2.0652,
+      "sim_lost_sales_units": 14.58,
+      "sim_ending_holding_units": 8356.28,
+      "sim_stockout_days": 48,
+      "sim_total_cost": 4236.46
+    }
+  ]
+}
