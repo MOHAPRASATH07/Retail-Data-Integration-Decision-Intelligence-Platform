@@ -47,6 +47,10 @@ Meridian Web UI (src/web/)  ──►  FastAPI (src/api/) [HMAC Bearer + RBAC]
 - `tests/test_postgres_rls.py` requires live PostgreSQL 16 (`PGHOST`/`PGPORT`, default `127.0.0.1:5433`). It **skips** if unreachable; GitHub Actions CI runs it against a `postgres:16-alpine` service container.
 - `tests/test_uci_end_to_end.py` and `tests/test_freshretailnet_real.py` require public datasets under `data/raw/`.
 
+## Live Demo, Screenshots & Outcomes
+
+See **[docs/DEMO_WALKTHROUGH.md](docs/DEMO_WALKTHROUGH.md)** for the full Problem → Solution → Screen-by-Screen walkthrough, **10 live screenshots**, verified outcomes, and the recorded demo video (**[`docs/media/meridian_demo.webm`](docs/media/meridian_demo.webm)**).
+
 ## Quick Start
 
 ```powershell
