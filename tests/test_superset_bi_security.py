@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import secrets
 from pathlib import Path
 
 import psycopg2
@@ -33,14 +34,16 @@ def _can_connect_postgres() -> bool:
 def test_retail_bi_role_is_readonly_isolated_and_cannot_read_quarantine() -> None:
     admin = psycopg2.connect(**_pg_params())
     admin.autocommit = True
+    bi_pass = secrets.token_urlsafe(16)
     with admin.cursor() as cur:
         cur.execute(Path("src/warehouse/postgres_rls.sql").read_text(encoding="utf-8"))
         cur.execute(Path("src/warehouse/postgres_bi_role.sql").read_text(encoding="utf-8"))
+        cur.execute("ALTER ROLE retail_bi WITH PASSWORD %s;", (bi_pass,))
         cur.execute(
             """
-            INSERT INTO retail_gold.dim_retailer (retailer_id, tenant_id, retailer_name)
-            VALUES ('ret_bi_test', 'tenant_bi_test', 'BI Test Retailer')
-            ON CONFLICT (retailer_id) DO NOTHING;
+            INSERT INTO retail_gold.dim_retailer (tenant_id, retailer_id, retailer_name)
+            VALUES ('tenant_bi_test', 'ret_bi_test', 'BI Test Retailer')
+            ON CONFLICT (tenant_id, retailer_id) DO NOTHING;
             INSERT INTO retail_gold.dim_store (store_sk, tenant_id, retailer_id, store_code)
             VALUES ('store_bi_test', 'tenant_bi_test', 'ret_bi_test', 'BI-S1')
             ON CONFLICT (store_sk) DO NOTHING;
@@ -61,7 +64,7 @@ def test_retail_bi_role_is_readonly_isolated_and_cannot_read_quarantine() -> Non
             """
         )
 
-    bi_conn = psycopg2.connect(**_pg_params(user="retail_bi", password="retail_bi_pass"))
+    bi_conn = psycopg2.connect(**_pg_params(user="retail_bi", password=bi_pass))
     try:
         # 1. Without tenant context -> 0 rows visible (RLS enforced)
         with bi_conn, bi_conn.cursor() as cur:
